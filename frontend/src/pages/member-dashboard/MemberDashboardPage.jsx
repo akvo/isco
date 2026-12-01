@@ -17,8 +17,15 @@ import {
   Alert,
   Empty,
   Button,
+  Modal,
+  Spin,
   message as antMessage,
 } from "antd";
+import {
+  DownOutlined,
+  RightOutlined,
+  LoadingOutlined,
+} from "@ant-design/icons";
 import IndicatorLineChartCard from "./IndicatorLineChartCard";
 import MemberFeedbackBanner from "./MemberFeedbackBanner";
 import { store, api } from "../../lib";
@@ -27,6 +34,8 @@ import { uiText } from "../../static";
 
 const { Title, Text } = Typography;
 const { Option } = Select;
+
+const SHOW_PEER_GROUP_SELECTOR = false;
 
 const getCleanOrgId = (org) => {
   if (!org) {
@@ -53,7 +62,35 @@ const MemberDashboardPage = () => {
     getCleanOrgId(user?.organisation)
   );
   const [selectedPeerGroupId, setSelectedPeerGroupId] = useState(null);
+  const [collapsedChallenges, setCollapsedChallenges] = useState({});
+  const [isPrinting, setIsPrinting] = useState(false);
   const abortControllerRef = useRef(null);
+  const originalTitleRef = useRef(document.title);
+
+  useEffect(() => {
+    const handleBeforePrint = () => setIsPrinting(true);
+    const handleAfterPrint = () => {
+      setIsPrinting(false);
+      document.title = originalTitleRef.current;
+    };
+    window.addEventListener("beforeprint", handleBeforePrint);
+    window.addEventListener("afterprint", handleAfterPrint);
+    return () => {
+      window.removeEventListener("beforeprint", handleBeforePrint);
+      window.removeEventListener("afterprint", handleAfterPrint);
+    };
+  }, []);
+
+  const toggleChallenge = useCallback((challengeId, defaultCollapsed) => {
+    setCollapsedChallenges((prev) => {
+      const current =
+        challengeId in prev ? prev[challengeId] : defaultCollapsed;
+      return {
+        ...prev,
+        [challengeId]: !current,
+      };
+    });
+  }, []);
 
   // Sync selectedOrgId when user profile loads if not set
   useEffect(() => {
@@ -252,7 +289,8 @@ const MemberDashboardPage = () => {
                         {getPeerGroupName(assignedPeerGroup)}
                       </Tag>
                     )}
-                    {dashboardData?.enable_peer_group_filter &&
+                    {SHOW_PEER_GROUP_SELECTOR &&
+                      dashboardData?.enable_peer_group_filter &&
                       availablePeerGroups.length > 0 && (
                         <div className="peer-group-filter-wrapper">
                           <span className="peer-group-filter-label">
@@ -288,6 +326,34 @@ const MemberDashboardPage = () => {
                         <span className="chip-label">{yearsRange}</span>
                       </span>
                     )}
+                    <Button
+                      type="default"
+                      size="small"
+                      loading={isPrinting}
+                      className="print-dashboard-btn"
+                      data-testid="print-dashboard-btn"
+                      onClick={() => {
+                        originalTitleRef.current = document.title;
+                        const memberSlug = (
+                          dashboardData?.organisation?.name || "member"
+                        )
+                          .replace(/[^a-zA-Z0-9_-]+/g, "_")
+                          .replace(/^_|_$/g, "");
+                        const peerSlug = (
+                          getPeerGroupName(activeBenchmarkPeerGroup) || "peer"
+                        )
+                          .replace(/[^a-zA-Z0-9_-]+/g, "_")
+                          .replace(/^_|_$/g, "");
+                        const timestamp = new Date()
+                          .toISOString()
+                          .replace(/[:.]/g, "-");
+                        document.title = `${memberSlug}_${peerSlug}_${timestamp}`;
+                        setIsPrinting(true);
+                        setTimeout(() => window.print(), 1500);
+                      }}
+                    >
+                      {text.printDashboardBtn || "Print / Save as PDF"}
+                    </Button>
                   </div>
                 </>
               ) : (
@@ -411,12 +477,36 @@ const MemberDashboardPage = () => {
           dashboardData?.challenges &&
           dashboardData.challenges.length > 0 && (
             <main className="dashboard-challenges-container">
-              {dashboardData.challenges.map((challenge) => {
+              {dashboardData.challenges.map((challenge, challengeIndex) => {
                 const indicatorCount = challenge.indicators?.length || 0;
+                const defaultCollapsed = challengeIndex !== 0;
+                const isCollapsed = isPrinting
+                  ? false
+                  : challenge.id in collapsedChallenges
+                  ? collapsedChallenges[challenge.id]
+                  : defaultCollapsed;
                 return (
                   <section key={challenge.id} className="challenge-section">
-                    <div className="challenge-header-bar">
+                    <div
+                      className="challenge-header-bar"
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={!isCollapsed}
+                      data-testid={`challenge-toggle-${challenge.id}`}
+                      onClick={() =>
+                        toggleChallenge(challenge.id, defaultCollapsed)
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          toggleChallenge(challenge.id, defaultCollapsed);
+                        }
+                      }}
+                    >
                       <div className="challenge-title-wrap">
+                        <span className="challenge-collapse-icon">
+                          {isCollapsed ? <RightOutlined /> : <DownOutlined />}
+                        </span>
                         <span className="challenge-pillar-indicator" />
                         <Title level={4} className="challenge-title">
                           {getChallengeName(challenge)}
@@ -427,43 +517,79 @@ const MemberDashboardPage = () => {
                       </span>
                     </div>
 
-                    <Row gutter={[24, 24]}>
-                      {(challenge.indicators || []).map((indicator, index) => {
-                        const isOddTotal = indicatorCount % 2 !== 0;
-                        const isLast = index === indicatorCount - 1;
-                        const colSpan = isOddTotal && isLast ? 24 : 12;
+                    {!isCollapsed && (
+                      <Row gutter={[24, 24]}>
+                        {(challenge.indicators || []).map(
+                          (indicator, index) => {
+                            const isOddTotal = indicatorCount % 2 !== 0;
+                            const isLast = index === indicatorCount - 1;
+                            const colSpan = isPrinting
+                              ? 12
+                              : isOddTotal && isLast
+                              ? 24
+                              : 12;
 
-                        return (
-                          <Col xs={24} lg={colSpan} key={indicator.id}>
-                            <IndicatorLineChartCard
-                              indicator={indicator}
-                              peerGroupName={getPeerGroupName(
-                                activeBenchmarkPeerGroup
-                              )}
-                            />
+                            return (
+                              <Col
+                                xs={24}
+                                lg={colSpan}
+                                key={`${indicator.id}-${
+                                  isPrinting ? "print" : "view"
+                                }`}
+                              >
+                                <IndicatorLineChartCard
+                                  indicator={indicator}
+                                  peerGroupName={getPeerGroupName(
+                                    activeBenchmarkPeerGroup
+                                  )}
+                                  hideToolbox={isPrinting}
+                                />
+                              </Col>
+                            );
+                          }
+                        )}
+
+                        {(!challenge.indicators ||
+                          challenge.indicators.length === 0) && (
+                          <Col span={24}>
+                            <Card className="indicator-card empty-indicator-card">
+                              <div className="empty-challenge-body">
+                                <Text type="secondary">
+                                  {text.dashboardNoIndicators}
+                                </Text>
+                              </div>
+                            </Card>
                           </Col>
-                        );
-                      })}
-
-                      {(!challenge.indicators ||
-                        challenge.indicators.length === 0) && (
-                        <Col span={24}>
-                          <Card className="indicator-card empty-indicator-card">
-                            <div className="empty-challenge-body">
-                              <Text type="secondary">
-                                {text.dashboardNoIndicators}
-                              </Text>
-                            </div>
-                          </Card>
-                        </Col>
-                      )}
-                    </Row>
+                        )}
+                      </Row>
+                    )}
                   </section>
                 );
               })}
             </main>
           )}
       </div>
+      <Modal
+        visible={isPrinting}
+        footer={null}
+        closable={false}
+        centered
+        width={320}
+      >
+        <div style={{ textAlign: "center", padding: "24px 0" }}>
+          <Spin
+            indicator={
+              <LoadingOutlined
+                style={{ fontSize: 36, color: "#673016" }}
+                spin
+              />
+            }
+          />
+          <div style={{ marginTop: 16 }}>
+            {text.preparingPrint || "Preparing PDF..."}
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

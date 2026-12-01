@@ -125,9 +125,20 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     expect(iscoSeries.connectNulls).toBe(false);
     expect(iscoSeries.data).toEqual([36.4, 70.0, 46.5]);
 
-    // 3. GISCO Average curve: Dotted amber (#f59e0b), 2px width, triangle symbol
+    // 3. GISCO Peer Average curve: Dotted amber (#f59e0b), 2px width, triangle symbol
     const giscoSeries = rawConfig.series[2];
-    expect(giscoSeries.name).toBe("GISCO Average");
+    expect(giscoSeries.name).toBe("GISCO Peer Average");
+    expect(rawConfig.toolbox.show).toBe(true);
+    expect(rawConfig.toolbox.feature.saveAsImage).toEqual({
+      show: true,
+      name: expect.any(String),
+    });
+    expect(rawConfig.toolbox.feature.dataView).toEqual({
+      show: true,
+      readOnly: true,
+    });
+    expect(rawConfig.toolbox.feature.myDownloadCsv.show).toBe(true);
+    expect(rawConfig.toolbox.feature.myDownloadCsv.title).toBe("Download CSV");
     expect(giscoSeries.type).toBe("line");
     expect(giscoSeries.itemStyle.color).toBe("#f59e0b");
     expect(giscoSeries.lineStyle.width).toBe(2);

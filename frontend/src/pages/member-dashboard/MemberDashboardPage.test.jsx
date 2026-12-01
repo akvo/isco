@@ -300,62 +300,15 @@ describe("MemberDashboardPage Shell Component", () => {
     ).toBeInTheDocument();
   });
 
-  test("renders peer group benchmark selector and fetches with peer_group_id when changed", async () => {
+  test("hides peer group benchmark selector even when enable_peer_group_filter is true per Spec 010", async () => {
     api.get.mockResolvedValueOnce({ data: mockDashboardData });
 
     render(<MemberDashboardPage />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("peer-group-selector")).toBeInTheDocument();
+      expect(screen.getByText(/Chocolatier Example AG/i)).toBeInTheDocument();
     });
-
-    const selector = screen.getByTestId("peer-group-selector");
-    expect(selector).toBeInTheDocument();
-
-    // Verify initial call without peer_group_id
-    expect(api.get).toHaveBeenCalledWith(
-      "/visualization/individual-dashboard",
-      expect.objectContaining({
-        params: {},
-      })
-    );
-
-    // Mock response for peer group change (org's own peer_group remains unchanged)
-    const traderGroupData = {
-      ...mockDashboardData,
-      active_peer_group: {
-        id: 1,
-        code: "trader_processor",
-        name: "Trader/Processor",
-      },
-    };
-    api.get.mockResolvedValueOnce({ data: traderGroupData });
-
-    // Ant Design Select opens dropdown on mouseDown
-    const selectTrigger = selector.querySelector(".ant-select-selector");
-    fireEvent.mouseDown(selectTrigger);
-
-    // Click Trader/Processor option
-    const traderOption = await screen.findByText("Trader/Processor");
-    fireEvent.click(traderOption);
-
-    // Verify API called with peer_group_id: 1
-    await waitFor(() => {
-      expect(api.get).toHaveBeenCalledWith(
-        "/visualization/individual-dashboard",
-        expect.objectContaining({
-          params: { peer_group_id: 1 },
-        })
-      );
-    });
-
-    // Static badge keeps organisation's assigned peer group while subtitle updates
-    expect(
-      screen.getByText(/Peer Group: Large Manufacturer/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Member vs Trader\/Processor average over time/i)
-    ).toBeInTheDocument();
+    expect(screen.queryByTestId("peer-group-selector")).not.toBeInTheDocument();
   });
 
   test("hides peer group selector when enable_peer_group_filter is false", async () => {
@@ -459,21 +412,11 @@ describe("MemberDashboardPage Shell Component", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByTestId("download-feedback-template-btn")
-      ).toBeInTheDocument();
+        screen.queryByTestId("download-feedback-template-btn")
+      ).not.toBeInTheDocument();
     });
     // Upload button is hidden for now
     expect(screen.queryByTestId("upload-feedback-btn")).not.toBeInTheDocument();
-
-    const downloadBtn = screen.getByTestId("download-feedback-template-btn");
-    fireEvent.click(downloadBtn);
-
-    await waitFor(() => {
-      expect(api.get).toHaveBeenCalledWith(
-        "/visualization/member-messages/template?year=2024",
-        expect.objectContaining({ responseType: "blob" })
-      );
-    });
   });
 
   test("renders full-width (col-lg-24) for the last odd chart and half-width (col-lg-12) for pairs", async () => {
@@ -539,5 +482,61 @@ describe("MemberDashboardPage Shell Component", () => {
     expect(challengeCols[1]).toHaveClass("ant-col-lg-12");
     // Odd last chart 3 is full-width
     expect(challengeCols[2]).toHaveClass("ant-col-lg-24");
+  });
+});
+
+describe("Spec 010: Collapsible challenges & Print button", () => {
+  test("toggles each challenge section independently", async () => {
+    const mockData = {
+      organisation: { id: 1, name: "Org A", peer_group: null },
+      challenges: [
+        { id: 10, name: "Challenge 1", indicators: [] },
+        { id: 20, name: "Challenge 2", indicators: [] },
+      ],
+      years: [2024],
+    };
+    api.get.mockResolvedValueOnce({ data: mockData });
+
+    render(<MemberDashboardPage />);
+    const toggle1 = await screen.findByTestId("challenge-toggle-10");
+    const toggle2 = screen.getByTestId("challenge-toggle-20");
+
+    expect(toggle1).toHaveAttribute("aria-expanded", "true");
+    expect(toggle2).toHaveAttribute("aria-expanded", "false");
+
+    toggle1.click();
+    expect(toggle1).toHaveAttribute("aria-expanded", "false");
+    expect(toggle2).toHaveAttribute("aria-expanded", "false");
+
+    toggle2.click();
+    expect(toggle1).toHaveAttribute("aria-expanded", "false");
+    expect(toggle2).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("calls window.print and expands all challenge groups when printing", async () => {
+    jest.useFakeTimers();
+    const printSpy = jest.spyOn(window, "print").mockImplementation(() => {});
+    const mockData = {
+      organisation: { id: 1, name: "Org A", peer_group: null },
+      challenges: [
+        { id: 10, name: "Challenge 1", indicators: [] },
+        { id: 20, name: "Challenge 2", indicators: [] },
+      ],
+      years: [2024],
+    };
+    api.get.mockResolvedValueOnce({ data: mockData });
+
+    render(<MemberDashboardPage />);
+    const printBtn = await screen.findByTestId("print-dashboard-btn");
+    const toggle2 = screen.getByTestId("challenge-toggle-20");
+    expect(toggle2).toHaveAttribute("aria-expanded", "false");
+
+    printBtn.click();
+    jest.runAllTimers();
+
+    expect(toggle2).toHaveAttribute("aria-expanded", "true");
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    printSpy.mockRestore();
+    jest.useRealTimers();
   });
 });
