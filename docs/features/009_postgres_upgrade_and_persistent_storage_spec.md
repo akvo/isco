@@ -12,18 +12,17 @@
 
 ## 1. Overview & 5W1H
 
-- **Who**: DevOps, Backend Engineers, QA Engineers.
-- **What**: Upgrade PostgreSQL from `postgres:12-alpine` to the latest stable PostgreSQL (`postgres:17-alpine`) and ensure persistent storage (`pg-data`) is properly configured and migrated before spinning up temporary staging.
+- **Who**: DevOps (Mas Anjar on `akvo-config`), Backend Engineers (`isco` repo), QA Engineers.
+- **What**: Remove CloudSQL costs by migrating to in-cluster persistent PostgreSQL (`postgres:17-alpine`), starting on the **test** instance first, and aligning `isco` local/CI Docker configs.
 - **Where**:
-  - `/docker-compose.yml`
-  - `/docker-compose.test.yml`
-  - `/docker-compose.ci.yml`
-  - `/db/docker-entrypoint-initdb.d/000-init.sql`
-  - `/db/script/dump-db.sh`, `/db/script/test-clean.sh`
-  - `/backend/requirements.txt` & `/backend/migrations/versions/`
+  - **`isco` repo (only Docker/CI parity changes needed)**:
+    - `/docker-compose.yml` & `/docker-compose.test.yml` (`postgres:12-alpine` → `postgres:17-alpine`)
+    - Verified no CloudSQL proxy/SDK in `/backend/db/connection.py`, `/backend/migrations/env.py`, `/backend/run-prod.sh`, or `/ci/k8s/deployment.yml.template` (all read `DATABASE_URL` directly).
+  - **`akvo-config` repo (Mas Anjar)**:
+    - Enable persistent PostgreSQL manifest (PVC + StatefulSet/Deployment) and update `isco` secret `database-url` on the **test** instance first, then production.
 - **When**: Prerequisite before Task 3 (Temporary Staging).
-- **Why**: PostgreSQL 12 is EOL; upgrading to the latest PostgreSQL ensures security, performance, and persistent storage readiness for staging and production.
-- **How**: Update Docker image tags, verify `scram-sha-256` auth compatibility with `psycopg2-binary==2.9.1` and `pgadmin4`, and validate `alembic upgrade head` + full `./test.sh` suite.
+- **Why**: Eliminate CloudSQL hosting costs and upgrade off EOL PostgreSQL 12.
+- **How**: Mas Anjar provisions persistent PostgreSQL on `akvo-config` (test instance first); `isco` repo bumps `postgres:17-alpine` in `docker-compose*.yml` and verifies `alembic upgrade head` + `./test.sh` against PG 17.
 
 ---
 
