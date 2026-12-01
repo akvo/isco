@@ -250,7 +250,7 @@ const IndicatorLineChartCard = ({
         },
       ],
     };
-  }, [indicator, text, naLabel, scaleFactor]);
+  }, [indicator, text, naLabel, scaleFactor, hideToolbox]);
 
   const tableColumns = useMemo(() => {
     return [
