@@ -154,7 +154,9 @@ const IndicatorLineChartCard = ({
                 giscoData[idx] ?? "",
               ]);
               const csvContent = [headers, ...rows]
-                .map((row) => row.join(","))
+                .map((row) =>
+                  row.map((cell) => JSON.stringify(cell ?? "")).join(",")
+                )
                 .join("\n");
               const blob = new Blob([csvContent], {
                 type: "text/csv;charset=utf-8;",

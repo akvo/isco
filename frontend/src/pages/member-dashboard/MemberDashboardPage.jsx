@@ -66,6 +66,7 @@ const MemberDashboardPage = () => {
   const [isPrinting, setIsPrinting] = useState(false);
   const abortControllerRef = useRef(null);
   const originalTitleRef = useRef(document.title);
+  const printTimerRef = useRef(null);
 
   useEffect(() => {
     const handleBeforePrint = () => setIsPrinting(true);
@@ -78,6 +79,9 @@ const MemberDashboardPage = () => {
     return () => {
       window.removeEventListener("beforeprint", handleBeforePrint);
       window.removeEventListener("afterprint", handleAfterPrint);
+      if (printTimerRef.current) {
+        clearTimeout(printTimerRef.current);
+      }
     };
   }, []);
 
@@ -349,7 +353,13 @@ const MemberDashboardPage = () => {
                           .replace(/[:.]/g, "-");
                         document.title = `${memberSlug}_${peerSlug}_${timestamp}`;
                         setIsPrinting(true);
-                        setTimeout(() => window.print(), 1500);
+                        if (printTimerRef.current) {
+                          clearTimeout(printTimerRef.current);
+                        }
+                        printTimerRef.current = setTimeout(
+                          () => window.print(),
+                          1500
+                        );
                       }}
                     >
                       {text.printDashboardBtn || "Print / Save as PDF"}
