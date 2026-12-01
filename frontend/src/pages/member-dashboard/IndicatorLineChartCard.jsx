@@ -11,27 +11,48 @@ const DEFAULT_LOREM_IPSUM =
   "Lorem ipsum dolor sit amet, consectetur adipiscing elit. " +
   "Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.";
 
-const toNumericPercent = (val) => {
-  if (val === null || typeof val === "undefined") {
-    return null;
+const computeSeriesScaleFactor = (indicator) => {
+  const unit = String(indicator?.unit || "").toLowerCase();
+  if (unit === "ratio") {
+    return 100;
   }
-  const num = Number(val);
-  if (Number.isNaN(num)) {
-    return null;
+  const series = indicator?.series || [];
+  const numericValues = [];
+  series.forEach((pt) => {
+    [pt?.member, pt?.isco_avg, pt?.gisco_avg].forEach((val) => {
+      if (val !== null && typeof val !== "undefined") {
+        const num = Number(val);
+        if (!Number.isNaN(num) && Number.isFinite(num)) {
+          numericValues.push(num);
+        }
+      }
+    });
+  });
+  if (numericValues.length === 0) {
+    return 1;
   }
-  const scaled = Math.abs(num) <= 1.0 && num !== 0 ? num * 100 : num;
-  return Number(scaled.toFixed(1));
+  if (numericValues.some((v) => Math.abs(v) > 1.0)) {
+    return 1;
+  }
+  return 100;
 };
 
-const formatPercent = (val, naText = "N/A") => {
+const toNumericPercent = (val, scaleFactor = 1) => {
   if (val === null || typeof val === "undefined") {
-    return naText;
+    return null;
   }
   const num = Number(val);
   if (Number.isNaN(num)) {
+    return null;
+  }
+  return Number((num * scaleFactor).toFixed(1));
+};
+
+const formatPercent = (val, naText = "N/A", scaleFactor = 1) => {
+  const scaled = toNumericPercent(val, scaleFactor);
+  if (scaled === null) {
     return naText;
   }
-  const scaled = Math.abs(num) <= 1.0 && num !== 0 ? num * 100 : num;
   return `${scaled.toFixed(1)}%`;
 };
 
@@ -82,13 +103,24 @@ const IndicatorLineChartCard = ({ indicator, peerGroupName }) => {
     return indicator.description || DEFAULT_LOREM_IPSUM;
   }, [indicator, activeLang, text]);
 
+  const scaleFactor = useMemo(
+    () => computeSeriesScaleFactor(indicator),
+    [indicator]
+  );
+
   const rawConfig = useMemo(() => {
     const seriesData = indicator?.series || [];
     const years = seriesData.map((s) => String(s.year));
 
-    const memberData = seriesData.map((s) => toNumericPercent(s.member));
-    const iscoData = seriesData.map((s) => toNumericPercent(s.isco_avg));
-    const giscoData = seriesData.map((s) => toNumericPercent(s.gisco_avg));
+    const memberData = seriesData.map((s) =>
+      toNumericPercent(s.member, scaleFactor)
+    );
+    const iscoData = seriesData.map((s) =>
+      toNumericPercent(s.isco_avg, scaleFactor)
+    );
+    const giscoData = seriesData.map((s) =>
+      toNumericPercent(s.gisco_avg, scaleFactor)
+    );
 
     const memberLegend = text.dashboardLegendMember || "Member";
     const iscoLegend = text.dashboardLegendIscoAvg || "ISCO Peer Average";
@@ -172,7 +204,7 @@ const IndicatorLineChartCard = ({ indicator, peerGroupName }) => {
         },
       ],
     };
-  }, [indicator, text, naLabel]);
+  }, [indicator, text, naLabel, scaleFactor]);
 
   const tableColumns = useMemo(() => {
     return [
@@ -192,7 +224,7 @@ const IndicatorLineChartCard = ({ indicator, peerGroupName }) => {
         className: "col-member",
         render: (val) => (
           <span className="member-cell-value">
-            {formatPercent(val, naLabel)}
+            {formatPercent(val, naLabel, scaleFactor)}
           </span>
         ),
       },
@@ -202,7 +234,7 @@ const IndicatorLineChartCard = ({ indicator, peerGroupName }) => {
         key: "isco_avg",
         align: "right",
         className: "col-isco",
-        render: (val) => formatPercent(val, naLabel),
+        render: (val) => formatPercent(val, naLabel, scaleFactor),
       },
       {
         title: text.dashboardTableColGiscoAvg || "GISCO Avg",
@@ -210,10 +242,10 @@ const IndicatorLineChartCard = ({ indicator, peerGroupName }) => {
         key: "gisco_avg",
         align: "right",
         className: "col-gisco",
-        render: (val) => formatPercent(val, naLabel),
+        render: (val) => formatPercent(val, naLabel, scaleFactor),
       },
     ];
-  }, [text, naLabel]);
+  }, [text, naLabel, scaleFactor]);
 
   const tableDataSource = useMemo(() => {
     return (indicator?.series || []).map((s) => ({

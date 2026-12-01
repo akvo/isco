@@ -148,10 +148,14 @@ describe("ManagePeerGroup Component", () => {
 
     render(<ManagePeerGroup />);
 
-    // Should still render page structure and not crash
+    // Should still render page structure and surface error alert
     expect(screen.getByText("Manage Peer Groups")).toBeInTheDocument();
     await waitFor(() => {
       expect(api.get).toHaveBeenCalledWith("/peer_group/");
+      expect(
+        screen.getByText("Failed to load peer groups")
+      ).toBeInTheDocument();
+      expect(screen.getByText("API Connection Failed")).toBeInTheDocument();
     });
   });
 

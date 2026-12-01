@@ -300,6 +300,57 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     expect(rawConfig.series[0].connectNulls).toBe(false);
   });
 
+  test("preserves small percentage values (<= 1%) in 0-100 percentage series and scales ratios > 1.0", () => {
+    const smallPercentIndicator = {
+      id: "small_pct",
+      name: "Small Percentage Indicator",
+      country: "Global",
+      unit: "percentage",
+      chart_type: "line",
+      higher_is_better: true,
+      series: [
+        { year: 2022, member: 0.5, isco_avg: 45.0, gisco_avg: 40.0 },
+        { year: 2023, member: 1, isco_avg: 46.0, gisco_avg: 41.0 },
+      ],
+    };
+
+    const { rerender } = render(
+      <IndicatorLineChartCard
+        indicator={smallPercentIndicator}
+        peerGroupName="Large Manufacturer"
+      />
+    );
+
+    const chartElem = screen.getByTestId("akvo-line-chart");
+    const rawConfigPct = JSON.parse(chartElem.getAttribute("data-rawconfig"));
+    expect(rawConfigPct.series[0].data).toEqual([0.5, 1]);
+    expect(screen.getByText("0.5%")).toBeInTheDocument();
+    expect(screen.getByText("1.0%")).toBeInTheDocument();
+
+    const ratioAboveOne = {
+      id: "ratio_above_one",
+      name: "Ratio Above One Indicator",
+      country: "Global",
+      unit: "ratio",
+      chart_type: "line",
+      higher_is_better: true,
+      series: [{ year: 2024, member: 1.05, isco_avg: 0.9, gisco_avg: 0.85 }],
+    };
+
+    rerender(
+      <IndicatorLineChartCard
+        indicator={ratioAboveOne}
+        peerGroupName="Large Manufacturer"
+      />
+    );
+
+    const rawConfigRatio = JSON.parse(
+      screen.getByTestId("akvo-line-chart").getAttribute("data-rawconfig")
+    );
+    expect(rawConfigRatio.series[0].data).toEqual([105]);
+    expect(screen.getByText("105.0%")).toBeInTheDocument();
+  });
+
   describe("Indicator Info Tooltips & Multilingual Support (MD-09 / TASK-07)", () => {
     const indicatorWithTooltips = {
       ...mockIndicatorPercentage,

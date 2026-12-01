@@ -320,16 +320,13 @@ describe("MemberDashboardPage Shell Component", () => {
       })
     );
 
-    // Mock response for peer group change
+    // Mock response for peer group change (org's own peer_group remains unchanged)
     const traderGroupData = {
       ...mockDashboardData,
-      organisation: {
-        ...mockDashboardData.organisation,
-        peer_group: {
-          id: 1,
-          code: "trader_processor",
-          name: "Trader/Processor",
-        },
+      active_peer_group: {
+        id: 1,
+        code: "trader_processor",
+        name: "Trader/Processor",
       },
     };
     api.get.mockResolvedValueOnce({ data: traderGroupData });
@@ -351,6 +348,14 @@ describe("MemberDashboardPage Shell Component", () => {
         })
       );
     });
+
+    // Static badge keeps organisation's assigned peer group while subtitle updates
+    expect(
+      screen.getByText(/Peer Group: Large Manufacturer/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Member vs Trader\/Processor average over time/i)
+    ).toBeInTheDocument();
   });
 
   test("hides peer group selector when enable_peer_group_filter is false", async () => {

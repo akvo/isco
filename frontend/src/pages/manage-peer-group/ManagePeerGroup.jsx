@@ -11,6 +11,7 @@ const { Title, Text } = Typography;
 const ManagePeerGroup = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [peerGroups, setPeerGroups] = useState([]);
   const [selectedGroup, setSelectedGroup] = useState(null);
   const [isModalVisible, setIsModalVisible] = useState(false);
@@ -23,10 +24,16 @@ const ManagePeerGroup = () => {
   const fetchPeerGroups = useCallback(async () => {
     try {
       setLoading(true);
+      setError(null);
       const res = await api.get("/peer_group/");
       setPeerGroups(res.data || []);
       setLoading(false);
     } catch (err) {
+      const errMsg =
+        err?.response?.data?.detail ||
+        err?.message ||
+        "Failed to load peer groups";
+      setError(errMsg);
       setLoading(false);
     }
   }, []);
@@ -155,6 +162,16 @@ const ManagePeerGroup = () => {
               </Text>
             </Col>
           </Row>
+
+          {error && (
+            <Alert
+              type="error"
+              showIcon
+              message="Failed to load peer groups"
+              description={error}
+              style={{ marginBottom: 16 }}
+            />
+          )}
 
           <Row className="table-wrapper">
             <Col span={24}>

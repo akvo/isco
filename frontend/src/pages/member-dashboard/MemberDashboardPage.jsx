@@ -181,15 +181,19 @@ const MemberDashboardPage = () => {
     return (optionValues?.organisation || []).filter((o) => o?.active);
   }, [optionValues]);
 
+  const assignedPeerGroup = dashboardData?.organisation?.peer_group || null;
+  const activeBenchmarkPeerGroup =
+    dashboardData?.active_peer_group || assignedPeerGroup;
+
   const availablePeerGroups = useMemo(() => {
     if (dashboardData?.peer_groups && dashboardData.peer_groups.length > 0) {
       return dashboardData.peer_groups;
     }
-    if (dashboardData?.organisation?.peer_group) {
-      return [dashboardData.organisation.peer_group];
+    if (activeBenchmarkPeerGroup) {
+      return [activeBenchmarkPeerGroup];
     }
     return [];
-  }, [dashboardData]);
+  }, [dashboardData, activeBenchmarkPeerGroup]);
 
   const getPeerGroupName = (peerGroup) => {
     if (!peerGroup) {
@@ -237,17 +241,15 @@ const MemberDashboardPage = () => {
                   </Title>
                   <Text className="dashboard-subtitle">
                     {text.dashboardSubtitlePrefix}{" "}
-                    {getPeerGroupName(dashboardData.organisation.peer_group)}{" "}
+                    {getPeerGroupName(activeBenchmarkPeerGroup)}{" "}
                     {text.dashboardSubtitleSuffix}{" "}
                     {yearsRange ? `(${yearsRange})` : ""}
                   </Text>
                   <div className="header-credentials-bar">
-                    {dashboardData.organisation.peer_group && (
+                    {assignedPeerGroup && (
                       <Tag className="peer-group-tag">
                         {text.peerGroupBadgePrefix}:{" "}
-                        {getPeerGroupName(
-                          dashboardData.organisation.peer_group
-                        )}
+                        {getPeerGroupName(assignedPeerGroup)}
                       </Tag>
                     )}
                     {dashboardData?.enable_peer_group_filter &&
@@ -267,7 +269,7 @@ const MemberDashboardPage = () => {
                             }
                             value={
                               selectedPeerGroupId ||
-                              dashboardData?.organisation?.peer_group?.id
+                              activeBenchmarkPeerGroup?.id
                             }
                             onChange={handlePeerGroupChange}
                             dropdownMatchSelectWidth={false}
@@ -436,7 +438,7 @@ const MemberDashboardPage = () => {
                             <IndicatorLineChartCard
                               indicator={indicator}
                               peerGroupName={getPeerGroupName(
-                                dashboardData.organisation.peer_group
+                                activeBenchmarkPeerGroup
                               )}
                             />
                           </Col>
