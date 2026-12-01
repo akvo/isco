@@ -1076,7 +1076,11 @@ async def test_individual_dashboard_peer_group_override(
     data = res.json()
     assert "peer_groups" in data
     assert len(data["peer_groups"]) >= 1
-    assert data["organisation"]["peer_group"]["id"] == pg2.id
+    assert data["active_peer_group"]["id"] == pg2.id
+    assert (
+        data["organisation"]["peer_group"]["id"]
+        == test_setup["peer_group"].id
+    )
 
 
 async def test_individual_dashboard_invalid_peer_group_404(
@@ -1113,7 +1117,8 @@ async def test_individual_dashboard_unmapped_org_with_peer_group_override(
     assert res.status_code == 200
     data = res.json()
     assert data["organisation"]["id"] == unmapped_org_id
-    assert data["organisation"]["peer_group"]["id"] == mapped_pg_id
+    assert data["organisation"]["peer_group"] is None
+    assert data["active_peer_group"]["id"] == mapped_pg_id
     assert data["enable_peer_group_filter"] is True
 
 
@@ -1689,3 +1694,74 @@ def test_individual_dashboard_year_index_remapping():
     # Remapped: 2022 has 0.45, 2023 has None
     assert series_2022["member"] == 0.45
     assert series_2023["member"] is None
+
+
+@pytest.mark.asyncio
+async def test_download_feedback_template_invalid_years_400(
+    client: AsyncClient, test_setup: dict
+):
+    """Non-numeric years query returns 400 rather than 500 ValueError."""
+    headers_admin = {
+        "Authorization": f"Bearer {test_setup['sec_admin_token']}"
+    }
+    res = await client.get(
+        "/visualization/member-messages/template?years=abc,xyz",
+        headers=headers_admin,
+    )
+    assert res.status_code == 400
+    assert "invalid years" in res.json().get("detail", "").lower()
+
+
+@pytest.mark.asyncio
+async def test_upload_feedback_validation_errors(
+    client: AsyncClient, test_setup: dict
+):
+    """Rejects unsupported extension, empty, corrupt, and >5MB uploads."""
+    headers_admin = {
+        "Authorization": f"Bearer {test_setup['sec_admin_token']}"
+    }
+
+    # 1. Unsupported extension
+    res_ext = await client.post(
+        "/visualization/member-messages/upload",
+        files={"file": ("notes.txt", b"hello", "text/plain")},
+        headers=headers_admin,
+    )
+    assert res_ext.status_code == 400
+    assert (
+        "unsupported file format"
+        in res_ext.json().get("detail", "").lower()
+    )
+
+    # 2. Empty file
+    res_empty = await client.post(
+        "/visualization/member-messages/upload",
+        files={"file": ("empty.csv", b"", "text/csv")},
+        headers=headers_admin,
+    )
+    assert res_empty.status_code == 400
+    assert "empty" in res_empty.json().get("detail", "").lower()
+
+    # 3. Corrupt xlsx payload
+    res_corrupt = await client.post(
+        "/visualization/member-messages/upload",
+        files={
+            "file": (
+                "corrupt.xlsx",
+                b"not-a-valid-zip-excel",
+                "application/octet-stream",
+            )
+        },
+        headers=headers_admin,
+    )
+    assert res_corrupt.status_code == 400
+    assert "unable to parse" in res_corrupt.json().get("detail", "").lower()
+
+    # 4. Oversized payload (> 5 MB)
+    oversized = b"a" * (5 * 1024 * 1024 + 10)
+    res_large = await client.post(
+        "/visualization/member-messages/upload",
+        files={"file": ("big.csv", oversized, "text/csv")},
+        headers=headers_admin,
+    )
+    assert res_large.status_code == 413

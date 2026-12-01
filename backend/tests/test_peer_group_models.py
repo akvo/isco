@@ -259,17 +259,16 @@ def test_peer_group_serialize_with_mappings_and_sync(session):
             "description": "For sync testing",
         },
     )
-    # Ensure at least 3 MemberType fixtures exist for deterministic testing
-    mts = list(session.query(MemberType).limit(3).all())
+    # Create dedicated MemberType fixtures to avoid mutating seeded mappings
     created_test_mts = []
-    while len(mts) < 3:
-        new_mt = MemberType(id=None, name=f"Sync Test MT {len(mts) + 1}")
+    for idx in range(3):
+        new_mt = MemberType(id=None, name=f"Sync Test MT {idx + 1}")
         session.add(new_mt)
         session.commit()
+        session.refresh(new_mt)
         created_test_mts.append(new_mt)
-        mts.append(new_mt)
 
-    target_ids = [m.id for m in mts[:3]]
+    target_ids = [m.id for m in created_test_mts]
 
     updated = sync_peer_group_member_types(
         session=session, peer_group_id=sync_pg.id, member_type_ids=target_ids

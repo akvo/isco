@@ -1,4 +1,4 @@
-from fastapi import Depends, Request, APIRouter
+from fastapi import Depends, HTTPException, Request, APIRouter
 from fastapi.security import HTTPBearer
 from fastapi.security import HTTPBasicCredentials as credentials
 from typing import List
@@ -15,6 +15,13 @@ security = HTTPBearer()
 peer_group_route = APIRouter()
 
 
+def _require_super_admin(req: Request, session: Session):
+    auth = getattr(req.state, "authenticated", None)
+    if isinstance(auth, HTTPException):
+        raise auth
+    return verify_super_admin(session=session, authenticated=auth)
+
+
 @peer_group_route.get(
     "/peer_group/",
     response_model=List[PeerGroupWithMappingsDict],
@@ -27,7 +34,7 @@ def get_all(
     session: Session = Depends(get_session),
     credentials: credentials = Depends(security),
 ):
-    verify_super_admin(session=session, authenticated=req.state.authenticated)
+    _require_super_admin(req=req, session=session)
     return crud.get_peer_groups_with_mappings(session=session)
 
 
@@ -44,7 +51,7 @@ def get_by_id(
     session: Session = Depends(get_session),
     credentials: credentials = Depends(security),
 ):
-    verify_super_admin(session=session, authenticated=req.state.authenticated)
+    _require_super_admin(req=req, session=session)
     peer_group = crud.get_peer_group_by_id(session=session, id=id)
     return peer_group.serialize_with_mappings
 
@@ -63,7 +70,7 @@ def update_mappings(
     session: Session = Depends(get_session),
     credentials: credentials = Depends(security),
 ):
-    verify_super_admin(session=session, authenticated=req.state.authenticated)
+    _require_super_admin(req=req, session=session)
     return crud.sync_peer_group_member_types(
         session=session,
         peer_group_id=id,

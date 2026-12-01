@@ -264,14 +264,21 @@ def parse_and_import_feedback_file(
     stream = BytesIO(file_contents)
     is_csv = filename.lower().endswith(".csv")
 
-    if is_csv:
-        df = pd.read_csv(stream)
-    else:
-        xls = pd.ExcelFile(stream)
-        target_sheet = (
-            "Member Feedback" if "Member Feedback" in xls.sheet_names else 0
-        )
-        df = pd.read_excel(xls, sheet_name=target_sheet)
+    try:
+        if is_csv:
+            df = pd.read_csv(stream)
+        else:
+            xls = pd.ExcelFile(stream)
+            target_sheet = (
+                "Member Feedback"
+                if "Member Feedback" in xls.sheet_names
+                else 0
+            )
+            df = pd.read_excel(xls, sheet_name=target_sheet)
+    except Exception as exc:
+        raise ValueError(
+            f"Unable to parse spreadsheet file '{filename}': {exc}"
+        ) from exc
 
     # Standardize column headers (lowercased, stripped)
     df.columns = [str(c).strip().lower() for c in df.columns]

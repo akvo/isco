@@ -5,7 +5,15 @@ from datetime import datetime
 from typing import Optional, List
 from pydantic import BaseModel
 from typing_extensions import TypedDict
-from sqlalchemy import Column, Integer, String, Text, ForeignKey, DateTime
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    Text,
+    ForeignKey,
+    DateTime,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import relationship
 from db.connection import Base
 from models.member_type import MemberType
@@ -143,6 +151,14 @@ class PeerGroupMemberType(Base):
     member_type_detail = relationship(
         MemberType,
         backref="peer_group_associations",
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "peer_group_id",
+            "member_type_id",
+            name="uix_peer_group_member_type",
+        ),
     )
 
     def __init__(

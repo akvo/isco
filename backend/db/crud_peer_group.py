@@ -14,6 +14,12 @@ from models.peer_group import (
 )
 
 
+def _invalidate_benchmark_cache() -> None:
+    from services.benchmark_service import get_benchmark_service
+
+    get_benchmark_service().invalidate_cache()
+
+
 def add_peer_group(session: Session, payload: PeerGroupPayload) -> PeerGroup:
     peer_group = PeerGroup(
         name=payload["name"],
@@ -58,6 +64,7 @@ def update_peer_group(
     session.commit()
     session.flush()
     session.refresh(peer_group)
+    _invalidate_benchmark_cache()
     return peer_group
 
 
@@ -66,6 +73,7 @@ def delete_peer_group(session: Session, id: int):
     session.delete(peer_group)
     session.commit()
     session.flush()
+    _invalidate_benchmark_cache()
 
 
 def add_peer_group_member_type(
@@ -80,6 +88,7 @@ def add_peer_group_member_type(
     session.commit()
     session.flush()
     session.refresh(mapping)
+    _invalidate_benchmark_cache()
     return mapping
 
 
@@ -94,21 +103,34 @@ def sync_peer_group_member_types(
     session: Session, peer_group_id: int, member_type_ids: List[int]
 ) -> PeerGroupWithMappingsDict:
     peer_group = get_peer_group_by_id(session=session, id=peer_group_id)
+    unique_member_type_ids = list(dict.fromkeys(member_type_ids))
 
     # Validate that all requested member_type_ids exist
-    if member_type_ids:
+    if unique_member_type_ids:
         existing_mts = (
             session.query(MemberType.id)
-            .filter(MemberType.id.in_(member_type_ids))
+            .filter(MemberType.id.in_(unique_member_type_ids))
             .all()
         )
         existing_ids = {m[0] for m in existing_mts}
-        invalid_ids = set(member_type_ids) - existing_ids
+        invalid_ids = set(unique_member_type_ids) - existing_ids
         if invalid_ids:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"Member types not found: {sorted(list(invalid_ids))}",
             )
+
+        # Enforce 1-to-1 cohort mapping by removing conflicting peer groups
+        (
+            session.query(PeerGroupMemberType)
+            .filter(
+                PeerGroupMemberType.member_type_id.in_(
+                    unique_member_type_ids
+                ),
+                PeerGroupMemberType.peer_group_id != peer_group_id,
+            )
+            .delete(synchronize_session=False)
+        )
 
     # Current mappings for this peer group
     current_mappings = (
@@ -120,11 +142,11 @@ def sync_peer_group_member_types(
 
     # Remove unselected mappings
     for mt_id, mapping_obj in current_mapped_ids.items():
-        if mt_id not in member_type_ids:
+        if mt_id not in unique_member_type_ids:
             session.delete(mapping_obj)
 
     # Add new mappings
-    for mt_id in member_type_ids:
+    for mt_id in unique_member_type_ids:
         if mt_id not in current_mapped_ids:
             new_map = PeerGroupMemberType(
                 peer_group_id=peer_group_id,
@@ -136,6 +158,7 @@ def sync_peer_group_member_types(
     session.commit()
     session.flush()
     session.refresh(peer_group)
+    _invalidate_benchmark_cache()
     return peer_group.serialize_with_mappings
 
 
@@ -186,4 +209,5 @@ def reconcile_peer_group_mappings(session: Session) -> int:
                     created_count += 1
     if created_count > 0:
         session.commit()
+        _invalidate_benchmark_cache()
     return created_count

@@ -31,6 +31,9 @@ from services.visualization_service import (
 security = HTTPBearer()
 visualization_route = APIRouter()
 
+MAX_FEEDBACK_UPLOAD_BYTES = 5 * 1024 * 1024
+ALLOWED_FEEDBACK_EXTENSIONS = (".xlsx", ".csv")
+
 
 class PeerGroupSummary(BaseModel):
     id: int
@@ -44,7 +47,7 @@ class PeerGroupSummary(BaseModel):
 class OrganisationSummary(BaseModel):
     id: int
     name: str
-    peer_group: PeerGroupSummary
+    peer_group: Optional[PeerGroupSummary] = None
 
     class Config:
         orm_mode = True
@@ -95,6 +98,7 @@ class FeedbackUploadResponse(BaseModel):
 
 class IndividualDashboardResponse(BaseModel):
     organisation: OrganisationSummary
+    active_peer_group: Optional[PeerGroupSummary] = None
     years: List[int]
     challenges: List[ChallengeDTO]
     peer_groups: Optional[List[PeerGroupSummary]] = None
@@ -210,6 +214,14 @@ def download_feedback_template(
         target_years = [
             int(y.strip()) for y in years.split(",") if y.strip().isdigit()
         ]
+        if not target_years:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Invalid years parameter. "
+                    "Provide comma-separated 4-digit years."
+                ),
+            )
     elif year is not None:
         target_years = [year]
     else:
@@ -263,11 +275,38 @@ async def upload_feedback_spreadsheet(
             detail="Only Secretariat Admins can upload member feedback",
         )
 
-    contents = await file.read()
-    result = parse_and_import_feedback_file(
-        file_contents=contents,
-        filename=file.filename or "upload.xlsx",
-        session=session,
-        dry_run=dry_run,
-    )
+    filename = (file.filename or "").strip()
+    if not filename.lower().endswith(ALLOWED_FEEDBACK_EXTENSIONS):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Unsupported file format. "
+                "Only .xlsx and .csv files are allowed."
+            ),
+        )
+
+    contents = await file.read(MAX_FEEDBACK_UPLOAD_BYTES + 1)
+    if len(contents) > MAX_FEEDBACK_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Uploaded file exceeds maximum allowed size of 5 MB.",
+        )
+    if len(contents) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file is empty.",
+        )
+
+    try:
+        result = parse_and_import_feedback_file(
+            file_contents=contents,
+            filename=filename,
+            session=session,
+            dry_run=dry_run,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
     return result

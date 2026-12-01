@@ -72,6 +72,7 @@ class VisualizationService:
         org_members = (
             session.query(OrganisationMember.member_type)
             .filter(OrganisationMember.organisation == organisation_id)
+            .order_by(OrganisationMember.id.asc())
             .all()
         )
         mt_ids = [m[0] for m in org_members if m[0] is not None]
@@ -87,6 +88,10 @@ class VisualizationService:
         mapping = (
             session.query(PeerGroupMemberType)
             .filter(PeerGroupMemberType.member_type_id.in_(mt_ids))
+            .order_by(
+                PeerGroupMemberType.peer_group_id.asc(),
+                PeerGroupMemberType.id.asc(),
+            )
             .first()
         )
         if not mapping or not mapping.peer_group_detail:
@@ -99,6 +104,20 @@ class VisualizationService:
             )
 
         return org, mapping.peer_group_detail
+
+    def _try_resolve_assigned_peer_group(
+        self, session: Session, organisation_id: int
+    ) -> Optional[PeerGroup]:
+        """Returns assigned peer group if mapped, else None."""
+        try:
+            _, assigned_pg = self.resolve_organisation_peer_group(
+                session=session, organisation_id=organisation_id
+            )
+            return assigned_pg
+        except HTTPException as exc:
+            if exc.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY:
+                return None
+            raise
 
     def extract_member_answers(
         self,
@@ -189,12 +208,12 @@ class VisualizationService:
             and peer_group_id is not None
             and isinstance(peer_group_id, int)
         ):
-            peer_group = (
+            benchmark_peer_group = (
                 session.query(PeerGroup)
                 .filter(PeerGroup.id == peer_group_id)
                 .first()
             )
-            if not peer_group:
+            if not benchmark_peer_group:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Peer group {peer_group_id} not found",
@@ -209,10 +228,14 @@ class VisualizationService:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Organisation {organisation_id} not found",
                 )
-        else:
-            org, peer_group = self.resolve_organisation_peer_group(
+            assigned_peer_group = self._try_resolve_assigned_peer_group(
                 session=session, organisation_id=organisation_id
             )
+        else:
+            org, assigned_peer_group = self.resolve_organisation_peer_group(
+                session=session, organisation_id=organisation_id
+            )
+            benchmark_peer_group = assigned_peer_group
 
         resolved_years = self.benchmark_service.resolve_years(years)
 
@@ -226,7 +249,7 @@ class VisualizationService:
         # 2. Retrieve peer group benchmarks from BenchmarkService
         benchmarks = self.benchmark_service.get_peer_group_benchmarks(
             session=session,
-            peer_group_id=peer_group.id,
+            peer_group_id=benchmark_peer_group.id,
             current_org_id=organisation_id,
             years=resolved_years,
         )
@@ -384,11 +407,20 @@ class VisualizationService:
             "organisation": {
                 "id": org.id,
                 "name": org.name,
-                "peer_group": {
-                    "id": peer_group.id,
-                    "code": peer_group.code,
-                    "name": peer_group.name,
-                },
+                "peer_group": (
+                    {
+                        "id": assigned_peer_group.id,
+                        "code": assigned_peer_group.code,
+                        "name": assigned_peer_group.name,
+                    }
+                    if assigned_peer_group
+                    else None
+                ),
+            },
+            "active_peer_group": {
+                "id": benchmark_peer_group.id,
+                "code": benchmark_peer_group.code,
+                "name": benchmark_peer_group.name,
             },
             "years": resolved_years,
             "challenges": challenges_dto,
