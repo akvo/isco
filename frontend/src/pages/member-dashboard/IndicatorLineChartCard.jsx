@@ -56,7 +56,11 @@ const formatPercent = (val, naText = "N/A", scaleFactor = 1) => {
   return `${scaled.toFixed(1)}%`;
 };
 
-const IndicatorLineChartCard = ({ indicator, peerGroupName }) => {
+const IndicatorLineChartCard = ({
+  indicator,
+  peerGroupName,
+  hideToolbox = false,
+}) => {
   const { language } = store.useState((s) => s);
   const activeLang = language?.active || "en";
   const text = useMemo(() => uiText[activeLang] || uiText.en, [activeLang]);
@@ -124,9 +128,51 @@ const IndicatorLineChartCard = ({ indicator, peerGroupName }) => {
 
     const memberLegend = text.dashboardLegendMember || "Member";
     const iscoLegend = text.dashboardLegendIscoAvg || "ISCO Peer Average";
-    const giscoLegend = text.dashboardLegendGiscoAvg || "GISCO Average";
+    const giscoLegend = text.dashboardLegendGiscoAvg || "GISCO Peer Average";
+    const chartFileName = (indicator?.code || indicator?.title || "chart")
+      .toString()
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_|_$/g, "")
+      .toLowerCase();
 
     return {
+      toolbox: {
+        show: !hideToolbox,
+        feature: {
+          saveAsImage: { show: true, name: chartFileName },
+          dataView: { show: true, readOnly: true },
+          myDownloadCsv: {
+            show: true,
+            title: "Download CSV",
+            icon: "path://M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z",
+            onclick: () => {
+              const headers = ["Year", memberLegend, iscoLegend, giscoLegend];
+              const rows = years.map((yr, idx) => [
+                yr,
+                memberData[idx] ?? "",
+                iscoData[idx] ?? "",
+                giscoData[idx] ?? "",
+              ]);
+              const csvContent = [headers, ...rows]
+                .map((row) =>
+                  row.map((cell) => JSON.stringify(cell ?? "")).join(",")
+                )
+                .join("\n");
+              const blob = new Blob([csvContent], {
+                type: "text/csv;charset=utf-8;",
+              });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.setAttribute("download", `${chartFileName}.csv`);
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+              URL.revokeObjectURL(url);
+            },
+          },
+        },
+      },
       tooltip: {
         trigger: "axis",
         valueFormatter: (value) =>
@@ -204,7 +250,7 @@ const IndicatorLineChartCard = ({ indicator, peerGroupName }) => {
         },
       ],
     };
-  }, [indicator, text, naLabel, scaleFactor]);
+  }, [indicator, text, naLabel, scaleFactor, hideToolbox]);
 
   const tableColumns = useMemo(() => {
     return [

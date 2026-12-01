@@ -46,7 +46,7 @@ const uiText = {
     dashboardIndicatorCountPlural: "indicators",
     dashboardLegendMember: "Member",
     dashboardLegendIscoAvg: "ISCO Peer Average",
-    dashboardLegendGiscoAvg: "GISCO Average",
+    dashboardLegendGiscoAvg: "GISCO Peer Average",
     dashboardLegendNationalAvg: "National Average",
     dashboardTableColYear: "Year",
     dashboardTableColMember: "Member",

@@ -3,7 +3,7 @@
 > **Document Type**: Feature Specification (Phase 0: Planning & Estimation)  
 > **Feature Number**: `010`  
 > **Feature Name**: `member_dashboard_ui_and_print`  
-> **Status**: `Ready for Review & Approval`  
+> **Status**: `Implemented` ([#706](https://github.com/akvo/isco/issues/706) on `feature/706-member-dashboard-ui-and-print`)  
 > **Base Branch**: `epic/685-epic-member-dashboard` (can proceed in parallel without waiting for Spec `009`)  
 > **Scope**: Member Reporting Back Dashboard (`/dashboard`)  
 > **Reference Docs**: [MemberDashboardPage.jsx](/frontend/src/pages/member-dashboard/MemberDashboardPage.jsx), [IndicatorLineChartCard.jsx](/frontend/src/pages/member-dashboard/IndicatorLineChartCard.jsx), [MemberFeedbackBanner.jsx](/frontend/src/pages/member-dashboard/MemberFeedbackBanner.jsx), [ui-text.js](/frontend/src/static/ui-text.js)

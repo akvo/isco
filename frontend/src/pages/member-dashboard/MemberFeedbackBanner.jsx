@@ -26,6 +26,9 @@ const parseFeedbackMessage = (rawText) => {
   return { achievements, growthAreas, general: null };
 };
 
+const SHOW_DOWNLOAD_TEMPLATE = false;
+const SHOW_YEAR_PILLS = false;
+
 const MemberFeedbackBanner = ({
   message,
   messages,
@@ -120,7 +123,7 @@ const MemberFeedbackBanner = ({
         </div>
 
         <div className="feedback-header-right">
-          {isAdmin && onDownloadTemplate && (
+          {SHOW_DOWNLOAD_TEMPLATE && isAdmin && onDownloadTemplate && (
             <div className="feedback-header-actions">
               <Button
                 type="default"
@@ -135,7 +138,7 @@ const MemberFeedbackBanner = ({
             </div>
           )}
 
-          {sortedMessages.length > 1 && (
+          {SHOW_YEAR_PILLS && sortedMessages.length > 1 && (
             <div
               className="feedback-year-pills"
               role="tablist"
