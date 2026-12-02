@@ -14,4 +14,6 @@ playwright-report/
 credentials/
 *.log
 backend/source/member_feedback.*
-
+db/docker-entrypoint-initdb.d/*.sql
+!db/docker-entrypoint-initdb.d/000-init.sql
+*.sql.gz
