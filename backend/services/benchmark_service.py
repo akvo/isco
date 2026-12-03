@@ -9,6 +9,7 @@ cohort anonymity threshold gates (N >= 3), and in-memory TTL caching (< 50ms).
 
 import os
 import json
+import statistics
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy import extract, func
@@ -32,6 +33,13 @@ DEFAULT_CONFIG_PATH = os.path.join(
     "config",
     "visualization_mapping.json",
 )
+
+AGGREGATION_STRATEGIES = {
+    "median": statistics.median,
+    "mean": statistics.mean,
+    "min": min,
+    "max": max,
+}
 
 
 def extract_year_index(raw_val: Any) -> Optional[int]:
@@ -314,31 +322,67 @@ class BenchmarkService:
 
         return cohort_results
 
-    def compute_average(
+    def resolve_aggregation_strategy(
+        self, indicator: Optional[Dict[str, Any]] = None
+    ) -> str:
+        """
+        Resolves cohort aggregation strategy from indicator override or
+        global config ('median', 'mean', 'min', 'max'). Defaults to 'median'.
+        """
+        raw = None
+        if indicator:
+            raw = indicator.get("peer_aggregation")
+        if not raw:
+            raw = self.config.get("peer_aggregation")
+        strategy = str(raw or "median").strip().lower()
+        if strategy not in AGGREGATION_STRATEGIES:
+            return "median"
+        return strategy
+
+    def compute_aggregate(
+        self,
+        cohort_values: Dict[int, float],
+        strategy: str = "median",
+        current_org_id: Optional[int] = None,
+        exclude_current_member: bool = False,
+        min_cohort_size: int = 3,
+    ) -> Optional[float]:
+        """
+        Computes cohort aggregate ('median', 'mean', 'min', 'max') with
+        anonymity gate (N >= 3) and optional self-exclusion filtering.
+        """
+        if not cohort_values:
+            return None
+
+        values = [
+            val
+            for org_id, val in cohort_values.items()
+            if not (exclude_current_member and org_id == current_org_id)
+        ]
+
+        if len(values) < min_cohort_size:
+            return None
+
+        agg_fn = AGGREGATION_STRATEGIES.get(
+            strategy.lower(), statistics.median
+        )
+        return round(float(agg_fn(values)), 4)
+
+    def compute_median(
         self,
         cohort_values: Dict[int, float],
         current_org_id: Optional[int] = None,
         exclude_current_member: bool = False,
         min_cohort_size: int = 3,
     ) -> Optional[float]:
-        """
-        Computes arithmetic cohort average with anonymity gate (N >= 3)
-        and O(1) self-exclusion subtraction.
-        """
-        if not cohort_values:
-            return None
-
-        total_sum = sum(cohort_values.values())
-        total_count = len(cohort_values)
-
-        if exclude_current_member and current_org_id in cohort_values:
-            total_sum -= cohort_values[current_org_id]
-            total_count -= 1
-
-        if total_count < min_cohort_size:
-            return None
-
-        return round(total_sum / total_count, 4)
+        """Backward-compatible wrapper for median cohort aggregation."""
+        return self.compute_aggregate(
+            cohort_values=cohort_values,
+            strategy="median",
+            current_org_id=current_org_id,
+            exclude_current_member=exclude_current_member,
+            min_cohort_size=min_cohort_size,
+        )
 
     def get_peer_group_benchmarks(
         self,
@@ -375,6 +419,7 @@ class BenchmarkService:
         result: Dict[str, List[Dict[str, Any]]] = {}
         for ind in self.get_all_indicators():
             ind_id = ind["id"]
+            strategy = self.resolve_aggregation_strategy(ind)
             ind_series = []
             ind_cohort = raw_cohorts.get(ind_id, {})
 
@@ -386,13 +431,15 @@ class BenchmarkService:
                     if org in gisco_org_ids
                 }
 
-                isco_avg = self.compute_average(
+                isco_median = self.compute_aggregate(
                     cohort_values=isco_vals,
+                    strategy=strategy,
                     current_org_id=current_org_id,
                     exclude_current_member=exclude_self,
                 )
-                gisco_avg = self.compute_average(
+                gisco_median = self.compute_aggregate(
                     cohort_values=gisco_vals,
+                    strategy=strategy,
                     current_org_id=current_org_id,
                     exclude_current_member=exclude_self,
                 )
@@ -400,8 +447,8 @@ class BenchmarkService:
                 ind_series.append(
                     {
                         "year": y,
-                        "isco_avg": isco_avg,
-                        "gisco_avg": gisco_avg,
+                        "isco_median": isco_median,
+                        "gisco_median": gisco_median,
                     }
                 )
 

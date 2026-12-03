@@ -56,8 +56,8 @@ class OrganisationSummary(BaseModel):
 class IndicatorSeriesPoint(BaseModel):
     year: int
     member: Optional[float] = None
-    isco_avg: Optional[float] = None
-    gisco_avg: Optional[float] = None
+    isco_median: Optional[float] = None
+    gisco_median: Optional[float] = None
 
 
 class IndicatorDTO(BaseModel):
@@ -67,6 +67,7 @@ class IndicatorDTO(BaseModel):
     unit: str
     chart_type: str
     higher_is_better: bool
+    peer_aggregation: Optional[str] = None
     description: Optional[str] = None
     translations: Optional[List[dict]] = None
     series: List[IndicatorSeriesPoint]
@@ -103,6 +104,7 @@ class IndividualDashboardResponse(BaseModel):
     challenges: List[ChallengeDTO]
     peer_groups: Optional[List[PeerGroupSummary]] = None
     enable_peer_group_filter: bool = True
+    peer_aggregation: str = "median"
     member_message: Optional[MemberMessageDTO] = None
     member_messages: Optional[List[MemberMessageDTO]] = None
 

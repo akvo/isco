@@ -2,6 +2,7 @@
   "start_year": 2022,
   "end_year": null,
   "exclude_current_member_from_average": false,
+  "peer_aggregation": "median",
   "enable_peer_group_filter": true,
   "challenges": [
     {
