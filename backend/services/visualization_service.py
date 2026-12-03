@@ -339,6 +339,11 @@ class VisualizationService:
                     "unit": ind.get("unit", ind.get("type", "percentage")),
                     "chart_type": ind.get("chart_type", "line"),
                     "higher_is_better": ind.get("higher_is_better", True),
+                    "peer_aggregation": (
+                        self.benchmark_service.resolve_aggregation_strategy(
+                            ind
+                        )
+                    ),
                     "description": (
                         ind.get("description") or DEFAULT_LOREM_IPSUM
                     ),

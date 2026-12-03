@@ -292,6 +292,7 @@ async def test_member_user_access_own_dashboard(
     assert "series" in ind
     assert "chart_type" in ind
     assert "higher_is_better" in ind
+    assert ind["peer_aggregation"] == "median"
     for point in ind["series"]:
         assert "year" in point
         assert "member" in point
