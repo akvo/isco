@@ -58,7 +58,7 @@ class TestBenchmarkCalculationLogic:
 
         # Cohort with 2 members
         isco_vals = {101: 0.30, 102: 0.40}
-        avg = service.compute_average(
+        avg = service.compute_median(
             cohort_values=isco_vals,
             current_org_id=None,
             exclude_current_member=False,
@@ -68,7 +68,7 @@ class TestBenchmarkCalculationLogic:
 
         # Cohort with 3 members
         isco_vals[103] = 0.50
-        avg = service.compute_average(
+        avg = service.compute_median(
             cohort_values=isco_vals,
             current_org_id=None,
             exclude_current_member=False,
@@ -82,23 +82,23 @@ class TestBenchmarkCalculationLogic:
         member_values = {1: 0.20, 2: 0.40, 3: 0.60, 4: 0.80}
         gisco_org_ids = {1, 2, 3}
 
-        isco_avg = service.compute_average(
+        isco_median = service.compute_median(
             cohort_values=member_values,
             current_org_id=None,
             exclude_current_member=False,
         )
-        assert isco_avg == round((0.20 + 0.40 + 0.60 + 0.80) / 4, 4)  # 0.50
+        assert isco_median == round((0.20 + 0.40 + 0.60 + 0.80) / 4, 4)  # 0.50
 
         gisco_values = {
             org: val for org, val in member_values.items()
             if org in gisco_org_ids
         }
-        gisco_avg = service.compute_average(
+        gisco_median = service.compute_median(
             cohort_values=gisco_values,
             current_org_id=None,
             exclude_current_member=False,
         )
-        assert gisco_avg == round((0.20 + 0.40 + 0.60) / 3, 4)  # 0.40
+        assert gisco_median == round((0.20 + 0.40 + 0.60) / 3, 4)  # 0.40
 
     def test_self_exclusion_calculation_and_anonymity(self):
         service = BenchmarkService()
@@ -108,7 +108,7 @@ class TestBenchmarkCalculationLogic:
 
         # Exclude Org 4 (0.40): Remaining 3 members (0.10, 0.20, 0.30)
         # Remaining count = 3 >= 3, Average = 0.60 / 3 = 0.20
-        excluded_avg = service.compute_average(
+        excluded_avg = service.compute_median(
             cohort_values=cohort,
             current_org_id=4,
             exclude_current_member=True,
@@ -116,7 +116,7 @@ class TestBenchmarkCalculationLogic:
         assert excluded_avg == 0.20
 
         # Without exclusion: 1.00 / 4 = 0.25
-        included_avg = service.compute_average(
+        included_avg = service.compute_median(
             cohort_values=cohort,
             current_org_id=4,
             exclude_current_member=False,
@@ -125,7 +125,7 @@ class TestBenchmarkCalculationLogic:
 
         # If cohort originally had 3 members, excluding 1 leaves 2 (< 3)
         cohort_3 = {1: 0.10, 2: 0.20, 3: 0.30}
-        masked_avg = service.compute_average(
+        masked_avg = service.compute_median(
             cohort_values=cohort_3,
             current_org_id=3,
             exclude_current_member=True,
@@ -466,8 +466,8 @@ class TestBenchmarkDatabaseIntegration:
             series_2022 = next(
                 s for s in benchmarks["sourced_directly"] if s["year"] == 2022
             )
-            assert series_2022["isco_avg"] == 0.35
-            assert series_2022["gisco_avg"] == 0.30
+            assert series_2022["isco_median"] == 0.35
+            assert series_2022["gisco_median"] == 0.30
 
             # Test self-exclusion of Org 7744 (0.20):
             # ISCO remaining: 7741 (0.30), 7742 (0.40), 7743 (0.50)
@@ -491,8 +491,8 @@ class TestBenchmarkDatabaseIntegration:
                 s for s in excluded_benchmarks["sourced_directly"]
                 if s["year"] == 2022
             )
-            assert ex_series_2022["isco_avg"] == 0.40
-            assert ex_series_2022["gisco_avg"] is None
+            assert ex_series_2022["isco_median"] == 0.40
+            assert ex_series_2022["gisco_median"] is None
 
         finally:
             # Clean up test artifacts
@@ -627,3 +627,35 @@ class TestYearIndexRemapping:
         assert 1 in cohorts["li_benchmark_above_100"][2022]
         assert cohorts["li_benchmark_above_100"][2022][1] == 0.60
         assert 1 not in cohorts["li_benchmark_above_100"][2023]
+
+
+class TestConfigurableAggregationStrategy:
+    """Tests for configurable peer aggregation strategies (Spec 013)."""
+
+    def test_compute_aggregate_all_strategies(self):
+        service = BenchmarkService(config={"challenges": []})
+        cohort = {1: 0.10, 2: 0.20, 3: 0.90}
+
+        assert service.compute_aggregate(cohort, strategy="median") == 0.20
+        assert service.compute_aggregate(cohort, strategy="mean") == 0.40
+        assert service.compute_aggregate(cohort, strategy="min") == 0.10
+        assert service.compute_aggregate(cohort, strategy="max") == 0.90
+
+    def test_resolve_aggregation_strategy_precedence_and_fallback(self):
+        service = BenchmarkService(
+            config={"peer_aggregation": "mean", "challenges": []}
+        )
+        assert service.resolve_aggregation_strategy() == "mean"
+        assert (
+            service.resolve_aggregation_strategy({"peer_aggregation": "max"})
+            == "max"
+        )
+        assert (
+            service.resolve_aggregation_strategy(
+                {"peer_aggregation": "unknown_algo"}
+            )
+            == "median"
+        )
+
+        default_service = BenchmarkService(config={"challenges": []})
+        assert default_service.resolve_aggregation_strategy() == "median"
