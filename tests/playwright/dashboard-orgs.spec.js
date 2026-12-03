@@ -15,7 +15,7 @@ test.describe("Member Dashboard — All Organisations E2E", () => {
     const consoleErrors = [];
     const apiFailures = [];
     const skippedOrgs = [];
-    let verifiedCount = 0;
+    const verifiedOrgs = [];
 
     page.on("pageerror", (err) => {
       pageErrors.push(err.message);
@@ -25,8 +25,13 @@ test.describe("Member Dashboard — All Organisations E2E", () => {
         const text = msg.text();
         // Chromium logs 422 responses as console errors; 422 is handled/logged per org below
         if (text.includes("status of 422")) return;
-        // Ignore Ant Design v4 dev-mode deprecation warnings from shared layout components
-        if (text.startsWith("Warning: [antd:")) return;
+        // Ignore known Ant Design v4 dev-mode deprecation warnings from shared layout components
+        if (
+          text.includes("[antd: Dropdown] `overlay` is deprecated") ||
+          text.includes("[antd: Modal] `visible` will be removed")
+        ) {
+          return;
+        }
         consoleErrors.push(text);
       }
     });
@@ -121,28 +126,44 @@ test.describe("Member Dashboard — All Organisations E2E", () => {
           } catch (_) {
             // keep default message
           }
-          const memberTypes = Array.isArray(org.member_type)
-            ? org.member_type.filter(Boolean)
+          const memberTypeIds = Array.isArray(org.member_type)
+            ? org.member_type.filter((v) => v !== null && v !== undefined)
             : [];
-          const iscoTypes = Array.isArray(org.isco_type)
-            ? org.isco_type.filter(Boolean)
+          const memberNames = Array.isArray(org.member)
+            ? org.member.filter(Boolean)
             : [];
+          const iscoTypeIds = Array.isArray(org.isco_type)
+            ? org.isco_type.filter((v) => v !== null && v !== undefined)
+            : [];
+          const iscoNames = Array.isArray(org.isco)
+            ? org.isco.filter(Boolean)
+            : [];
+          const memberLabel =
+            memberNames.length > 0
+              ? memberNames.join(", ")
+              : memberTypeIds.join(", ");
+          const iscoLabel =
+            iscoNames.length > 0
+              ? iscoNames.join(", ")
+              : iscoTypeIds.join(", ");
           const reason =
-            memberTypes.length === 0
+            memberTypeIds.length === 0
               ? "No member_type assigned to organisation"
-              : `member_type [${memberTypes.join(", ")}] has no peer_group mapping`;
+              : `member_type [${memberLabel}] has no peer_group mapping`;
 
           const msg = `[SKIP] ${org.name} (#${org.id}) | isco=[${
-            iscoTypes.join(", ") || "none"
+            iscoLabel || "none"
           }] | member_type=[${
-            memberTypes.join(", ") || "none"
+            memberLabel || "none"
           }] | reason: ${reason} (${detail})`;
           console.log(msg);
           skippedOrgs.push({
             id: org.id,
             name: org.name,
-            isco_type: iscoTypes,
-            member_type: memberTypes,
+            isco: iscoNames,
+            isco_type_ids: iscoTypeIds,
+            member: memberNames,
+            member_type_ids: memberTypeIds,
             reason,
             api_detail: detail,
           });
@@ -226,13 +247,52 @@ test.describe("Member Dashboard — All Organisations E2E", () => {
         await firstToggle.click();
         await expect(firstToggle).toHaveAttribute("aria-expanded", "true");
 
-        verifiedCount += 1;
+        let dashJson = null;
+        try {
+          dashJson = await dashRes.json();
+        } catch (_) {
+          // ignore JSON parse issues
+        }
+        const peerGroupName =
+          dashJson?.organisation?.peer_group?.name ||
+          dashJson?.organisation?.peer_group ||
+          null;
+        const memberNames = Array.isArray(org.member)
+          ? org.member.filter(Boolean)
+          : [];
+        const iscoNames = Array.isArray(org.isco)
+          ? org.isco.filter(Boolean)
+          : [];
+
+        console.log(
+          `[PASS] ${org.name} (#${org.id}) | isco=[${
+            iscoNames.join(", ") || "none"
+          }] | member_type=[${
+            memberNames.join(", ") || "none"
+          }] | peer_group=${peerGroupName || "n/a"} | challenges=${challengeCount}`
+        );
+
+        verifiedOrgs.push({
+          id: org.id,
+          name: org.name,
+          isco: iscoNames,
+          member: memberNames,
+          peer_group: peerGroupName,
+          challenges_count: challengeCount,
+        });
       });
     }
 
     console.log(
-      `[SUMMARY] Verified ${verifiedCount} organisations, skipped ${skippedOrgs.length} without peer group.`
+      `[SUMMARY] Verified ${verifiedOrgs.length} organisations, skipped ${skippedOrgs.length} without peer group.`
     );
+
+    if (verifiedOrgs.length > 0) {
+      await test.info().attach("verified-organisations.json", {
+        body: JSON.stringify(verifiedOrgs, null, 2),
+        contentType: "application/json",
+      });
+    }
 
     if (skippedOrgs.length > 0) {
       await test.info().attach("skipped-organisations-no-peer-group.json", {
@@ -242,7 +302,7 @@ test.describe("Member Dashboard — All Organisations E2E", () => {
     }
 
     expect(
-      verifiedCount,
+      verifiedOrgs.length,
       "Expected at least 1 organisation with a valid peer group to be verified"
     ).toBeGreaterThan(0);
     expect(
