@@ -19,7 +19,7 @@ const computeSeriesScaleFactor = (indicator) => {
   const series = indicator?.series || [];
   const numericValues = [];
   series.forEach((pt) => {
-    [pt?.member, pt?.isco_avg, pt?.gisco_avg].forEach((val) => {
+    [pt?.member, pt?.isco_median, pt?.gisco_median].forEach((val) => {
       if (val !== null && typeof val !== "undefined") {
         const num = Number(val);
         if (!Number.isNaN(num) && Number.isFinite(num)) {
@@ -120,15 +120,15 @@ const IndicatorLineChartCard = ({
       toNumericPercent(s.member, scaleFactor)
     );
     const iscoData = seriesData.map((s) =>
-      toNumericPercent(s.isco_avg, scaleFactor)
+      toNumericPercent(s.isco_median, scaleFactor)
     );
     const giscoData = seriesData.map((s) =>
-      toNumericPercent(s.gisco_avg, scaleFactor)
+      toNumericPercent(s.gisco_median, scaleFactor)
     );
 
     const memberLegend = text.dashboardLegendMember || "Member";
-    const iscoLegend = text.dashboardLegendIscoAvg || "ISCO Peer Average";
-    const giscoLegend = text.dashboardLegendGiscoAvg || "GISCO Peer Average";
+    const iscoLegend = text.dashboardLegendIscoAvg || "ISCO Peer Median";
+    const giscoLegend = text.dashboardLegendGiscoAvg || "GISCO Peer Median";
     const chartFileName = (indicator?.code || indicator?.title || "chart")
       .toString()
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
@@ -140,7 +140,51 @@ const IndicatorLineChartCard = ({
         show: !hideToolbox,
         feature: {
           saveAsImage: { show: true, name: chartFileName },
-          dataView: { show: true, readOnly: true },
+          dataView: {
+            show: true,
+            readOnly: true,
+            optionToContent: (opt) => {
+              const axisData = opt.xAxis?.[0]?.data || [];
+              const seriesList = opt.series || [];
+              const escapeHtml = (val) =>
+                String(val ?? "")
+                  .replace(/&/g, "&amp;")
+                  .replace(/</g, "&lt;")
+                  .replace(/>/g, "&gt;")
+                  .replace(/"/g, "&quot;");
+              const headerCells = [
+                `<th style="padding:8px 12px;border:1px solid #d9d9d9;background:#fafafa;text-align:left;">${escapeHtml(
+                  text.dashboardTableColYear || "Year"
+                )}</th>`,
+                ...seriesList.map(
+                  (s) =>
+                    `<th style="padding:8px 12px;border:1px solid #d9d9d9;background:#fafafa;text-align:right;">${escapeHtml(
+                      s.name
+                    )}</th>`
+                ),
+              ].join("");
+              const bodyRows = axisData
+                .map((yr, idx) => {
+                  const cells = seriesList
+                    .map((s) => {
+                      const v = s.data?.[idx];
+                      const formatted =
+                        v !== null && typeof v !== "undefined"
+                          ? `${v}%`
+                          : naLabel;
+                      return `<td style="padding:6px 12px;border:1px solid #d9d9d9;text-align:right;">${escapeHtml(
+                        formatted
+                      )}</td>`;
+                    })
+                    .join("");
+                  return `<tr><td style="padding:6px 12px;border:1px solid #d9d9d9;text-align:left;">${escapeHtml(
+                    yr
+                  )}</td>${cells}</tr>`;
+                })
+                .join("");
+              return `<div style="overflow:auto;max-height:100%;"><table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`;
+            },
+          },
           myDownloadCsv: {
             show: true,
             title: "Download CSV",
@@ -275,17 +319,17 @@ const IndicatorLineChartCard = ({
         ),
       },
       {
-        title: text.dashboardTableColIscoAvg || "ISCO Avg",
-        dataIndex: "isco_avg",
-        key: "isco_avg",
+        title: text.dashboardTableColIscoAvg || "ISCO Peer Median",
+        dataIndex: "isco_median",
+        key: "isco_median",
         align: "right",
         className: "col-isco",
         render: (val) => formatPercent(val, naLabel, scaleFactor),
       },
       {
-        title: text.dashboardTableColGiscoAvg || "GISCO Avg",
-        dataIndex: "gisco_avg",
-        key: "gisco_avg",
+        title: text.dashboardTableColGiscoAvg || "GISCO Peer Median",
+        dataIndex: "gisco_median",
+        key: "gisco_median",
         align: "right",
         className: "col-gisco",
         render: (val) => formatPercent(val, naLabel, scaleFactor),
@@ -298,8 +342,8 @@ const IndicatorLineChartCard = ({
       key: s.year,
       year: s.year,
       member: s.member,
-      isco_avg: s.isco_avg,
-      gisco_avg: s.gisco_avg,
+      isco_median: s.isco_median,
+      gisco_median: s.gisco_median,
     }));
   }, [indicator]);
 
@@ -394,8 +438,8 @@ IndicatorLineChartCard.propTypes = {
       PropTypes.shape({
         year: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
         member: PropTypes.number,
-        isco_avg: PropTypes.number,
-        gisco_avg: PropTypes.number,
+        isco_median: PropTypes.number,
+        gisco_median: PropTypes.number,
       })
     ),
   }),

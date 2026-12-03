@@ -37,9 +37,9 @@ const mockIndicatorPercentage = {
   chart_type: "line",
   higher_is_better: true,
   series: [
-    { year: 2022, member: 0.3422, isco_avg: 0.364, gisco_avg: 0.37 },
-    { year: 2023, member: 0.7056, isco_avg: 0.7, gisco_avg: 0.65 },
-    { year: 2024, member: 0.4854, isco_avg: 0.465, gisco_avg: 0.49 },
+    { year: 2022, member: 0.3422, isco_median: 0.364, gisco_median: 0.37 },
+    { year: 2023, member: 0.7056, isco_median: 0.7, gisco_median: 0.65 },
+    { year: 2024, member: 0.4854, isco_median: 0.465, gisco_median: 0.49 },
   ],
 };
 
@@ -51,9 +51,9 @@ const mockIndicatorWithMissingDataAndInvertedPolarity = {
   chart_type: "line",
   higher_is_better: false,
   series: [
-    { year: 2022, member: null, isco_avg: 0.052, gisco_avg: 0.048 },
-    { year: 2023, member: 0.038, isco_avg: 0.044, gisco_avg: 0.041 },
-    { year: 2024, member: 0.025, isco_avg: 0.039, gisco_avg: 0.035 },
+    { year: 2022, member: null, isco_median: 0.052, gisco_median: 0.048 },
+    { year: 2023, member: 0.038, isco_median: 0.044, gisco_median: 0.041 },
+    { year: 2024, member: 0.025, isco_median: 0.039, gisco_median: 0.035 },
   ],
 };
 
@@ -113,9 +113,9 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     expect(memberSeries.connectNulls).toBe(false);
     expect(memberSeries.data).toEqual([34.2, 70.6, 48.5]);
 
-    // 2. ISCO Peer Average curve: Dashed sky blue (#0284c7), 2px width, rect symbol
+    // 2. ISCO Peer Median curve: Dashed sky blue (#0284c7), 2px width, rect symbol
     const iscoSeries = rawConfig.series[1];
-    expect(iscoSeries.name).toBe("ISCO Peer Average");
+    expect(iscoSeries.name).toBe("ISCO Peer Median");
     expect(iscoSeries.type).toBe("line");
     expect(iscoSeries.itemStyle.color).toBe("#0284c7");
     expect(iscoSeries.lineStyle.width).toBe(2);
@@ -125,9 +125,9 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     expect(iscoSeries.connectNulls).toBe(false);
     expect(iscoSeries.data).toEqual([36.4, 70.0, 46.5]);
 
-    // 3. GISCO Peer Average curve: Dotted amber (#f59e0b), 2px width, triangle symbol
+    // 3. GISCO Peer Median curve: Dotted amber (#f59e0b), 2px width, triangle symbol
     const giscoSeries = rawConfig.series[2];
-    expect(giscoSeries.name).toBe("GISCO Peer Average");
+    expect(giscoSeries.name).toBe("GISCO Peer Median");
     expect(rawConfig.toolbox.show).toBe(true);
     expect(rawConfig.toolbox.feature.saveAsImage).toEqual({
       show: true,
@@ -190,8 +190,8 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     // Table Column Headers
     expect(screen.getByText("Year")).toBeInTheDocument();
     expect(screen.getByText("Member")).toBeInTheDocument();
-    expect(screen.getByText("ISCO Avg")).toBeInTheDocument();
-    expect(screen.getByText("GISCO Avg")).toBeInTheDocument();
+    expect(screen.getByText("ISCO Peer Median")).toBeInTheDocument();
+    expect(screen.getByText("GISCO Peer Median")).toBeInTheDocument();
 
     // Row 2022: Member is null -> N/A
     expect(screen.getByText("2022")).toBeInTheDocument();
@@ -224,8 +224,8 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     // German Table Column Headers
     expect(screen.getByText("Jahr")).toBeInTheDocument();
     expect(screen.getByText("Mitglied")).toBeInTheDocument();
-    expect(screen.getByText("ISCO Ø")).toBeInTheDocument();
-    expect(screen.getByText("GISCO Ø")).toBeInTheDocument();
+    expect(screen.getByText("ISCO Peer Median")).toBeInTheDocument();
+    expect(screen.getByText("GISCO Peer Median")).toBeInTheDocument();
 
     // German Polarity Cue
     expect(screen.getByText(/Niedrigerer Wert = Besser/i)).toBeInTheDocument();
@@ -246,8 +246,8 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
         {
           year: 2022,
           member: "not_a_number",
-          isco_avg: null,
-          gisco_avg: "NaN",
+          isco_median: null,
+          gisco_median: "NaN",
         },
       ],
     };
@@ -273,7 +273,9 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
       unit: null,
       chart_type: "line",
       higher_is_better: true,
-      series: [{ year: 2022, member: 50.0, isco_avg: 45.0, gisco_avg: 40.0 }],
+      series: [
+        { year: 2022, member: 50.0, isco_median: 45.0, gisco_median: 40.0 },
+      ],
     };
 
     const { rerender } = render(
@@ -320,8 +322,8 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
       chart_type: "line",
       higher_is_better: true,
       series: [
-        { year: 2022, member: 0.5, isco_avg: 45.0, gisco_avg: 40.0 },
-        { year: 2023, member: 1, isco_avg: 46.0, gisco_avg: 41.0 },
+        { year: 2022, member: 0.5, isco_median: 45.0, gisco_median: 40.0 },
+        { year: 2023, member: 1, isco_median: 46.0, gisco_median: 41.0 },
       ],
     };
 
@@ -345,7 +347,9 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
       unit: "ratio",
       chart_type: "line",
       higher_is_better: true,
-      series: [{ year: 2024, member: 1.05, isco_avg: 0.9, gisco_avg: 0.85 }],
+      series: [
+        { year: 2024, member: 1.05, isco_median: 0.9, gisco_median: 0.85 },
+      ],
     };
 
     rerender(

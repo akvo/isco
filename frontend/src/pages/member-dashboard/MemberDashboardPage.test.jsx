@@ -67,9 +67,24 @@ const mockDashboardData = {
           chart_type: "line",
           higher_is_better: true,
           series: [
-            { year: 2022, member: 0.3422, isco_avg: 0.364, gisco_avg: 0.37 },
-            { year: 2023, member: 0.7056, isco_avg: 0.7, gisco_avg: 0.65 },
-            { year: 2024, member: 0.4854, isco_avg: 0.465, gisco_avg: 0.49 },
+            {
+              year: 2022,
+              member: 0.3422,
+              isco_median: 0.364,
+              gisco_median: 0.37,
+            },
+            {
+              year: 2023,
+              member: 0.7056,
+              isco_median: 0.7,
+              gisco_median: 0.65,
+            },
+            {
+              year: 2024,
+              member: 0.4854,
+              isco_median: 0.465,
+              gisco_median: 0.49,
+            },
           ],
         },
       ],
@@ -142,7 +157,7 @@ describe("MemberDashboardPage Shell Component", () => {
     // Subtitle check
     expect(
       screen.getByText(
-        /Overview of performance per challenge – Member vs Large Manufacturer average over time \(2022 - 2024\)/i
+        /Overview of performance per challenge – Member vs Large Manufacturer median over time \(2022 - 2024\)/i
       )
     ).toBeInTheDocument();
 
@@ -274,7 +289,7 @@ describe("MemberDashboardPage Shell Component", () => {
     // Subtitle check in German
     expect(
       screen.getByText(
-        /Leistungsübersicht pro Herausforderung – Mitglied vs\. Großer Hersteller Durchschnitt im Zeitverlauf \(2022 - 2024\)/i
+        /Leistungsübersicht pro Herausforderung – Mitglied vs\. Großer Hersteller Median im Zeitverlauf \(2022 - 2024\)/i
       )
     ).toBeInTheDocument();
 
