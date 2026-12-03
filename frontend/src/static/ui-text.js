@@ -59,6 +59,36 @@ const uiText = {
     dashboardSubtitlePrefix:
       "Overview of performance per challenge – Member vs",
     dashboardSubtitleSuffix: "median over time",
+    peerAggregationLabels: {
+      median: {
+        iscoLegend: "ISCO Peer Median",
+        giscoLegend: "GISCO Peer Median",
+        iscoCol: "ISCO Peer Median",
+        giscoCol: "GISCO Peer Median",
+        subtitleSuffix: "median over time",
+      },
+      mean: {
+        iscoLegend: "ISCO Peer Average",
+        giscoLegend: "GISCO Peer Average",
+        iscoCol: "ISCO Peer Average",
+        giscoCol: "GISCO Peer Average",
+        subtitleSuffix: "average over time",
+      },
+      min: {
+        iscoLegend: "ISCO Peer Min",
+        giscoLegend: "GISCO Peer Min",
+        iscoCol: "ISCO Peer Min",
+        giscoCol: "GISCO Peer Min",
+        subtitleSuffix: "minimum over time",
+      },
+      max: {
+        iscoLegend: "ISCO Peer Max",
+        giscoLegend: "GISCO Peer Max",
+        iscoCol: "ISCO Peer Max",
+        giscoCol: "GISCO Peer Max",
+        subtitleSuffix: "maximum over time",
+      },
+    },
     peerGroupBadgePrefix: "Peer Group",
     peerGroupFilterLabel: "Benchmark Peer Group",
     selectPeerGroupPlaceholder: "Select Peer Group",
@@ -466,6 +496,36 @@ const uiText = {
     dashboardSubtitlePrefix:
       "Leistungsübersicht pro Herausforderung – Mitglied vs.",
     dashboardSubtitleSuffix: "Median im Zeitverlauf",
+    peerAggregationLabels: {
+      median: {
+        iscoLegend: "ISCO Vergleichsgruppenmedian",
+        giscoLegend: "GISCO Vergleichsgruppenmedian",
+        iscoCol: "ISCO Peer Median",
+        giscoCol: "GISCO Peer Median",
+        subtitleSuffix: "Median im Zeitverlauf",
+      },
+      mean: {
+        iscoLegend: "ISCO Vergleichsgruppendurchschnitt",
+        giscoLegend: "GISCO Vergleichsgruppendurchschnitt",
+        iscoCol: "ISCO Ø",
+        giscoCol: "GISCO Ø",
+        subtitleSuffix: "Durchschnitt im Zeitverlauf",
+      },
+      min: {
+        iscoLegend: "ISCO Vergleichsgruppenminimum",
+        giscoLegend: "GISCO Vergleichsgruppenminimum",
+        iscoCol: "ISCO Min",
+        giscoCol: "GISCO Min",
+        subtitleSuffix: "Minimum im Zeitverlauf",
+      },
+      max: {
+        iscoLegend: "ISCO Vergleichsgruppenmaximum",
+        giscoLegend: "GISCO Vergleichsgruppenmaximum",
+        iscoCol: "ISCO Max",
+        giscoCol: "GISCO Max",
+        subtitleSuffix: "Maximum im Zeitverlauf",
+      },
+    },
     peerGroupBadgePrefix: "Vergleichsgruppe",
     peerGroupFilterLabel: "Benchmark Vergleichsgruppe",
     selectPeerGroupPlaceholder: "Vergleichsgruppe auswählen",

@@ -131,7 +131,7 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     expect(rawConfig.toolbox.show).toBe(true);
     expect(rawConfig.toolbox.feature.saveAsImage).toEqual({
       show: true,
-      name: expect.any(String),
+      name: "sourced_directly_large_manufacturer",
     });
     expect(rawConfig.toolbox.feature.dataView).toEqual({
       show: true,
@@ -364,6 +364,40 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     );
     expect(rawConfigRatio.series[0].data).toEqual([105]);
     expect(screen.getByText("105.0%")).toBeInTheDocument();
+  });
+
+  test("adapts legend and table headers to peerAggregation prop (mean, max)", () => {
+    const { rerender } = render(
+      <IndicatorLineChartCard
+        indicator={mockIndicatorPercentage}
+        peerGroupName="Large Manufacturer"
+        peerAggregation="mean"
+      />
+    );
+
+    const meanConfig = JSON.parse(
+      screen.getByTestId("akvo-line-chart").getAttribute("data-rawconfig")
+    );
+    expect(meanConfig.series[1].name).toBe("ISCO Peer Average");
+    expect(meanConfig.series[2].name).toBe("GISCO Peer Average");
+    expect(screen.getByText("ISCO Peer Average")).toBeInTheDocument();
+    expect(screen.getByText("GISCO Peer Average")).toBeInTheDocument();
+
+    rerender(
+      <IndicatorLineChartCard
+        indicator={mockIndicatorPercentage}
+        peerGroupName="Large Manufacturer"
+        peerAggregation="max"
+      />
+    );
+
+    const maxConfig = JSON.parse(
+      screen.getByTestId("akvo-line-chart").getAttribute("data-rawconfig")
+    );
+    expect(maxConfig.series[1].name).toBe("ISCO Peer Max");
+    expect(maxConfig.series[2].name).toBe("GISCO Peer Max");
+    expect(screen.getByText("ISCO Peer Max")).toBeInTheDocument();
+    expect(screen.getByText("GISCO Peer Max")).toBeInTheDocument();
   });
 
   describe("Indicator Info Tooltips & Multilingual Support (MD-09 / TASK-07)", () => {

@@ -58,12 +58,27 @@ const formatPercent = (val, naText = "N/A", scaleFactor = 1) => {
 
 const IndicatorLineChartCard = ({
   indicator,
+  organisationName = "",
   peerGroupName,
+  peerAggregation = "median",
   hideToolbox = false,
 }) => {
   const { language } = store.useState((s) => s);
   const activeLang = language?.active || "en";
   const text = useMemo(() => uiText[activeLang] || uiText.en, [activeLang]);
+
+  const activeStrategy = (
+    indicator?.peer_aggregation ||
+    peerAggregation ||
+    "median"
+  ).toLowerCase();
+  const aggLabels = useMemo(
+    () =>
+      text.peerAggregationLabels?.[activeStrategy] ||
+      text.peerAggregationLabels?.median ||
+      {},
+    [text, activeStrategy]
+  );
 
   const naLabel = text.dashboardDataUnavailable || "N/A";
 
@@ -127,13 +142,25 @@ const IndicatorLineChartCard = ({
     );
 
     const memberLegend = text.dashboardLegendMember || "Member";
-    const iscoLegend = text.dashboardLegendIscoAvg || "ISCO Peer Median";
-    const giscoLegend = text.dashboardLegendGiscoAvg || "GISCO Peer Median";
-    const chartFileName = (indicator?.code || indicator?.title || "chart")
-      .toString()
-      .replace(/[^a-zA-Z0-9_-]+/g, "_")
-      .replace(/^_|_$/g, "")
-      .toLowerCase();
+    const iscoLegend =
+      aggLabels.iscoLegend || text.dashboardLegendIscoAvg || "ISCO Peer Median";
+    const giscoLegend =
+      aggLabels.giscoLegend ||
+      text.dashboardLegendGiscoAvg ||
+      "GISCO Peer Median";
+    const slugify = (val) =>
+      String(val || "")
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_|_$/g, "")
+        .toLowerCase();
+    const chartFileName =
+      [
+        slugify(organisationName),
+        slugify(indicator?.id || indicatorName || "chart"),
+        slugify(peerGroupName),
+      ]
+        .filter(Boolean)
+        .join("_") || "chart";
 
     return {
       toolbox: {
@@ -294,7 +321,17 @@ const IndicatorLineChartCard = ({
         },
       ],
     };
-  }, [indicator, text, naLabel, scaleFactor, hideToolbox]);
+  }, [
+    indicator,
+    indicatorName,
+    organisationName,
+    peerGroupName,
+    text,
+    aggLabels,
+    naLabel,
+    scaleFactor,
+    hideToolbox,
+  ]);
 
   const tableColumns = useMemo(() => {
     return [
@@ -319,7 +356,10 @@ const IndicatorLineChartCard = ({
         ),
       },
       {
-        title: text.dashboardTableColIscoAvg || "ISCO Peer Median",
+        title:
+          aggLabels.iscoCol ||
+          text.dashboardTableColIscoAvg ||
+          "ISCO Peer Median",
         dataIndex: "isco_median",
         key: "isco_median",
         align: "right",
@@ -327,7 +367,10 @@ const IndicatorLineChartCard = ({
         render: (val) => formatPercent(val, naLabel, scaleFactor),
       },
       {
-        title: text.dashboardTableColGiscoAvg || "GISCO Peer Median",
+        title:
+          aggLabels.giscoCol ||
+          text.dashboardTableColGiscoAvg ||
+          "GISCO Peer Median",
         dataIndex: "gisco_median",
         key: "gisco_median",
         align: "right",
@@ -335,7 +378,7 @@ const IndicatorLineChartCard = ({
         render: (val) => formatPercent(val, naLabel, scaleFactor),
       },
     ];
-  }, [text, naLabel, scaleFactor]);
+  }, [text, aggLabels, naLabel, scaleFactor]);
 
   const tableDataSource = useMemo(() => {
     return (indicator?.series || []).map((s) => ({
@@ -443,12 +486,16 @@ IndicatorLineChartCard.propTypes = {
       })
     ),
   }),
+  organisationName: PropTypes.string,
   peerGroupName: PropTypes.string,
+  peerAggregation: PropTypes.string,
 };
 
 IndicatorLineChartCard.defaultProps = {
   indicator: null,
+  organisationName: "",
   peerGroupName: "",
+  peerAggregation: "median",
 };
 
 export default IndicatorLineChartCard;

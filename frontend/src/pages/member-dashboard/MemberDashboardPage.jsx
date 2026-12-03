@@ -225,6 +225,12 @@ const MemberDashboardPage = () => {
   const assignedPeerGroup = dashboardData?.organisation?.peer_group || null;
   const activeBenchmarkPeerGroup =
     dashboardData?.active_peer_group || assignedPeerGroup;
+  const activePeerAggregation = (
+    dashboardData?.peer_aggregation || "median"
+  ).toLowerCase();
+  const activeSubtitleSuffix =
+    text.peerAggregationLabels?.[activePeerAggregation]?.subtitleSuffix ||
+    text.dashboardSubtitleSuffix;
 
   const availablePeerGroups = useMemo(() => {
     if (dashboardData?.peer_groups && dashboardData.peer_groups.length > 0) {
@@ -283,8 +289,7 @@ const MemberDashboardPage = () => {
                   <Text className="dashboard-subtitle">
                     {text.dashboardSubtitlePrefix}{" "}
                     {getPeerGroupName(activeBenchmarkPeerGroup)}{" "}
-                    {text.dashboardSubtitleSuffix}{" "}
-                    {yearsRange ? `(${yearsRange})` : ""}
+                    {activeSubtitleSuffix} {yearsRange ? `(${yearsRange})` : ""}
                   </Text>
                   <div className="header-credentials-bar">
                     {assignedPeerGroup && (
@@ -549,9 +554,13 @@ const MemberDashboardPage = () => {
                               >
                                 <IndicatorLineChartCard
                                   indicator={indicator}
+                                  organisationName={
+                                    dashboardData?.organisation?.name || ""
+                                  }
                                   peerGroupName={getPeerGroupName(
                                     activeBenchmarkPeerGroup
                                   )}
+                                  peerAggregation={activePeerAggregation}
                                   hideToolbox={isPrinting}
                                 />
                               </Col>
