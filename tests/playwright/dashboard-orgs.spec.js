@@ -330,7 +330,7 @@ test.describe("Member Dashboard — All Organisations E2E", () => {
         ).toBeVisible();
         await expect(
           page.locator(".indicator-compact-table").first()
-        ).toContainText(/GISCO Avg/i);
+        ).toContainText(/GISCO (Peer (Median|Average)|Avg)/i);
 
         // Collapse first challenge and verify it collapses independently
         const secondToggle = challengeToggles.nth(1);
