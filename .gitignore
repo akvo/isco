@@ -7,9 +7,12 @@ agent_docs/
 task.md
 .claude/
 .env.*
+!tests/playwright/.env.e2e.example
 node_modules/
 test-results/
 playwright-report/
+tests/playwright/.auth/
+*.auth.json
 .strix/
 credentials/
 *.log

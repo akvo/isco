@@ -36,5 +36,21 @@ services:
     volumes:
       - ./frontend:/app:delegated
     network_mode: service:mainnetwork
+  playwright:
+    build:
+      context: ./tests/playwright
+      dockerfile: Dockerfile
+    profiles:
+      - e2e
+    working_dir: /work
+    volumes:
+      - .:/work
+      - /work/tests/playwright/node_modules
+    environment:
+      - PLAYWRIGHT_BASE_URL=${PLAYWRIGHT_BASE_URL:-http://localhost:3000}
+      - E2E_ADMIN_EMAIL=${E2E_ADMIN_EMAIL:-}
+      - E2E_ADMIN_PASSWORD=${E2E_ADMIN_PASSWORD:-}
+    entrypoint: ["/work/tests/playwright/node_modules/.bin/playwright", "test", "-c", "tests/playwright/playwright.config.js"]
+    network_mode: service:mainnetwork
 volumes:
   pg-data:
