@@ -1,5 +1,117 @@
 const { test, expect } = require("./pw");
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildMarkdownReport(verifiedOrgs, skippedOrgs) {
+  const lines = [
+    "# Member Dashboard E2E — Organisation Verification Report",
+    "",
+    `- **Total Active Organisations**: ${verifiedOrgs.length + skippedOrgs.length}`,
+    `- **Verified (200 OK)**: ${verifiedOrgs.length}`,
+    `- **Skipped (422 — No Peer Group)**: ${skippedOrgs.length}`,
+    "",
+    `## Verified Organisations (${verifiedOrgs.length})`,
+    "",
+    "| # | ID | Organisation | ISCO | Member Type | Peer Group | Challenges |",
+    "| :--- | :--- | :--- | :--- | :--- | :--- | :---: |",
+    ...verifiedOrgs.map(
+      (o, idx) =>
+        `| ${idx + 1} | ${o.id} | ${o.name} | ${o.isco.join(", ") || "—"} | ${
+          o.member.join(", ") || "—"
+        } | ${o.peer_group || "—"} | ${o.challenges_count} |`
+    ),
+    "",
+    `## Skipped Organisations — No Peer Group (${skippedOrgs.length})`,
+    "",
+    "| # | ID | Organisation | ISCO | Member Type | Reason |",
+    "| :--- | :--- | :--- | :--- | :--- | :--- |",
+    ...skippedOrgs.map(
+      (o, idx) =>
+        `| ${idx + 1} | ${o.id} | ${o.name} | ${o.isco.join(", ") || "—"} | ${
+          o.member.join(", ") || "—"
+        } | ${o.reason} |`
+    ),
+  ];
+  return lines.join("\n");
+}
+
+function buildHtmlReport(verifiedOrgs, skippedOrgs) {
+  const verifiedRows = verifiedOrgs
+    .map(
+      (o, idx) => `<tr>
+        <td>${idx + 1}</td>
+        <td>#${o.id}</td>
+        <td><strong>${escapeHtml(o.name)}</strong></td>
+        <td>${escapeHtml(o.isco.join(", ") || "—")}</td>
+        <td>${escapeHtml(o.member.join(", ") || "—")}</td>
+        <td><span class="badge pass">${escapeHtml(o.peer_group || "—")}</span></td>
+        <td>${o.challenges_count}</td>
+      </tr>`
+    )
+    .join("\n");
+
+  const skippedRows = skippedOrgs
+    .map(
+      (o, idx) => `<tr>
+        <td>${idx + 1}</td>
+        <td>#${o.id}</td>
+        <td><strong>${escapeHtml(o.name)}</strong></td>
+        <td>${escapeHtml(o.isco.join(", ") || "—")}</td>
+        <td>${escapeHtml(o.member.join(", ") || "—")}</td>
+        <td><span class="badge skip">${escapeHtml(o.reason)}</span></td>
+      </tr>`
+    )
+    .join("\n");
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Organisation Verification Report</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 24px; color: #1f2937; background: #f9fafb; }
+    h1, h2 { color: #111827; }
+    .cards { display: flex; gap: 16px; margin: 16px 0 28px; flex-wrap: wrap; }
+    .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px 20px; min-width: 180px; }
+    .card .label { font-size: 12px; color: #6b7280; text-transform: uppercase; }
+    .card .val { font-size: 26px; font-weight: 700; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e5e7eb; margin-bottom: 32px; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+    th { background: #f3f4f6; font-weight: 600; position: sticky; top: 0; }
+    tr:hover { background: #f9fafb; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; }
+    .badge.pass { background: #dcfce7; color: #166534; }
+    .badge.skip { background: #fef3c7; color: #92400e; }
+  </style>
+</head>
+<body>
+  <h1>Member Dashboard E2E — Organisation Verification Report</h1>
+  <div class="cards">
+    <div class="card"><div class="label">Total Active Orgs</div><div class="val">${verifiedOrgs.length + skippedOrgs.length}</div></div>
+    <div class="card"><div class="label">Verified (200 OK)</div><div class="val" style="color:#166534">${verifiedOrgs.length}</div></div>
+    <div class="card"><div class="label">Skipped (422 No Peer Group)</div><div class="val" style="color:#92400e">${skippedOrgs.length}</div></div>
+  </div>
+  <h2>Verified Organisations (${verifiedOrgs.length})</h2>
+  <table>
+    <thead><tr><th>#</th><th>ID</th><th>Organisation</th><th>ISCO</th><th>Member Type</th><th>Peer Group</th><th>Challenges</th></tr></thead>
+    <tbody>${verifiedRows}</tbody>
+  </table>
+  <h2>Skipped Organisations — No Peer Group (${skippedOrgs.length})</h2>
+  <table>
+    <thead><tr><th>#</th><th>ID</th><th>Organisation</th><th>ISCO</th><th>Member Type</th><th>Reason</th></tr></thead>
+    <tbody>${skippedRows}</tbody>
+  </table>
+</body>
+</html>`;
+}
+
 /**
  * Feature 012: Playwright E2E Verification Across All Organisations
  * Iterates all active organisations via the Secretariat Admin switcher on /dashboard
@@ -287,19 +399,15 @@ test.describe("Member Dashboard — All Organisations E2E", () => {
       `[SUMMARY] Verified ${verifiedOrgs.length} organisations, skipped ${skippedOrgs.length} without peer group.`
     );
 
-    if (verifiedOrgs.length > 0) {
-      await test.info().attach("verified-organisations.json", {
-        body: JSON.stringify(verifiedOrgs, null, 2),
-        contentType: "application/json",
-      });
-    }
+    await test.info().attach("organisation-verification-report.md", {
+      body: buildMarkdownReport(verifiedOrgs, skippedOrgs),
+      contentType: "text/markdown",
+    });
 
-    if (skippedOrgs.length > 0) {
-      await test.info().attach("skipped-organisations-no-peer-group.json", {
-        body: JSON.stringify(skippedOrgs, null, 2),
-        contentType: "application/json",
-      });
-    }
+    await test.info().attach("organisation-verification-report.html", {
+      body: buildHtmlReport(verifiedOrgs, skippedOrgs),
+      contentType: "text/html",
+    });
 
     expect(
       verifiedOrgs.length,
