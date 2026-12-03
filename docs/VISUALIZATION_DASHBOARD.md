@@ -53,7 +53,8 @@ The configuration file is formatted as JSON and adheres to the following top-lev
 | :--- | :--- | :--- | :--- |
 | `start_year` | `integer` | `2022` | Earliest year displayed on chart axes and included in historical benchmark aggregations. |
 | `end_year` | `integer` or `null` | `null` | Latest year displayed. If `null`, dynamically resolves to the current calendar year (`datetime.now().year`). |
-| `exclude_current_member_from_average` | `boolean` | `false` | When `true`, the viewing member's own responses are omitted from the ISCO/GISCO baseline average calculations. |
+| `exclude_current_member_from_average` | `boolean` | `false` | When `true`, the viewing member's own responses are omitted from the ISCO/GISCO baseline calculations. |
+| `peer_aggregation` | `string` | `"median"` | Cohort aggregation strategy for peer benchmarks. Supported values: `"median"` (default), `"mean"`, `"min"`, `"max"`. |
 | `enable_peer_group_filter` | `boolean` | `true` | When `true`, enables peer group benchmark filtering in the API and renders the Peer Group selector in the UI. |
 | `challenges` | `array[object]` | `[...]` | List of challenge groups containing active indicators. |
 
