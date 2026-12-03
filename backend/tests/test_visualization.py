@@ -277,6 +277,7 @@ async def test_member_user_access_own_dashboard(
     assert pg_res["code"] == test_setup["peer_group"].code
 
     assert "years" in data
+    assert data["peer_aggregation"] == "median"
     assert isinstance(data["years"], list)
     assert len(data["years"]) >= 3
 
@@ -294,8 +295,8 @@ async def test_member_user_access_own_dashboard(
     for point in ind["series"]:
         assert "year" in point
         assert "member" in point
-        assert "isco_avg" in point
-        assert "gisco_avg" in point
+        assert "isco_median" in point
+        assert "gisco_median" in point
 
 
 async def test_member_user_forbidden_foreign_organisation(
@@ -955,8 +956,8 @@ async def test_individual_dashboard_out_of_range_years(
             for pt in ind["series"]:
                 assert pt["year"] in [2038, 2039]
                 assert pt["member"] is None
-                assert pt["isco_avg"] is None
-                assert pt["gisco_avg"] is None
+                assert pt["isco_median"] is None
+                assert pt["gisco_median"] is None
 
 
 async def test_individual_dashboard_all_twelve_indicators_present(

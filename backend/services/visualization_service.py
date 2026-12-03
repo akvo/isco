@@ -307,8 +307,8 @@ class VisualizationService:
                             {
                                 "year": y,
                                 "member": calc_val,
-                                "isco_avg": b_pt.get("isco_avg"),
-                                "gisco_avg": b_pt.get("gisco_avg"),
+                                "isco_median": b_pt.get("isco_median"),
+                                "gisco_median": b_pt.get("gisco_median"),
                             }
                         )
                 else:
@@ -327,8 +327,8 @@ class VisualizationService:
                             {
                                 "year": y,
                                 "member": calc_val,
-                                "isco_avg": b_pt.get("isco_avg"),
-                                "gisco_avg": b_pt.get("gisco_avg"),
+                                "isco_median": b_pt.get("isco_median"),
+                                "gisco_median": b_pt.get("gisco_median"),
                             }
                         )
 
@@ -426,6 +426,9 @@ class VisualizationService:
             "challenges": challenges_dto,
             "peer_groups": peer_groups_dto,
             "enable_peer_group_filter": enable_filter,
+            "peer_aggregation": (
+                self.benchmark_service.resolve_aggregation_strategy()
+            ),
             "member_message": member_message_dto,
             "member_messages": member_messages_dto,
         }
