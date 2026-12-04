@@ -79,6 +79,26 @@ docker-compose down -v
 docker volume rm isco-docker-sync
 ```
 
+#### PostgreSQL 17 Volume Migration
+
+Because PostgreSQL 17 (`postgres:17-alpine`) cannot mount an existing PostgreSQL 12 `pg-data` volume directly, existing local environments must dump and recreate the volume:
+
+1. **Before pulling/switching to PG 17**, export your local database while PG 12 is running:
+   ```bash
+   ./db/script/dump-db.sh
+   ```
+   This writes `db/docker-entrypoint-initdb.d/001-init-isco.sql` (which is gitignored — **never commit SQL dumps containing sensitive data**).
+2. **Recreate the volume and start PostgreSQL 17**:
+   ```bash
+   ./dc.sh down -v
+   ./dc.sh up -d
+   ```
+   PostgreSQL 17 will initialize a fresh `pg-data` volume and automatically restore `001-init-isco.sql`.
+3. **Run migrations**:
+   ```bash
+   ./dc.sh exec backend alembic upgrade head
+   ```
+
 ### Static Content Extraction
 
 To extract the static content constants from the frontend application into a `.xlsx` spreadsheet, you can use the provided export script. This will run a script inside the Docker container to generate `frontend/content-export.xlsx`.
