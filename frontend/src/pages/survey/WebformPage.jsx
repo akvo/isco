@@ -17,6 +17,7 @@ import { useNavigate } from "react-router-dom";
 import { useCookies } from "react-cookie";
 import { isNumeric, reorderAnswersRepeatIndex } from "../../lib/util";
 import { containsUnavailableText } from "../../akvo-react-form/lib";
+import { sanitizeAnswerValue } from "./answerSanitizer";
 // import test from "./test.json" // testing purpose
 
 const computedValidations = window?.computed_validations;
@@ -1143,11 +1144,7 @@ const WebformPage = ({
           // check dataNA
           const dataNAKey = `dataNA_${key}`;
           let comment = prevAnswer?.comment || null;
-          let value =
-            typeof finalFormValues?.[key] !== "undefined" &&
-            finalFormValues?.[key] !== null
-              ? finalFormValues[key]
-              : null;
+          let value = sanitizeAnswerValue(finalFormValues?.[key]);
 
           if (
             finalFormValues?.[dataNAKey] === false &&
