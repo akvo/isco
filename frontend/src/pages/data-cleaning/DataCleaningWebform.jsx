@@ -10,6 +10,7 @@ import { Webform } from "../../akvo-react-form";
 import { uiText } from "../../static";
 import { isNumeric, reorderAnswersRepeatIndex } from "../../lib/util";
 import { containsUnavailableText } from "../../akvo-react-form/lib";
+import { sanitizeAnswerValue } from "../survey/answerSanitizer";
 
 const checkDependentValue = (formValue, answer) => {
   const questions = formValue.question_group.flatMap((qg) => qg.question);
@@ -442,11 +443,7 @@ const DataCleaningWebform = ({
           // check dataNA
           const dataNAKey = `dataNA_${key}`;
           let comment = prevAnswer?.comment || null;
-          let value =
-            typeof finalFormValues?.[key] !== "undefined" &&
-            finalFormValues?.[key] !== null
-              ? finalFormValues[key]
-              : null;
+          let value = sanitizeAnswerValue(finalFormValues?.[key]);
 
           if (
             finalFormValues?.[dataNAKey] === false &&
