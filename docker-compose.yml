@@ -5,7 +5,7 @@ services:
     image: alpine:3.14.0
     command: ["tail", "-f", "/dev/null"]
   db:
-    image: postgres:12-alpine
+    image: postgres:17-alpine
     volumes:
       - ./db/docker-entrypoint-initdb.d:/docker-entrypoint-initdb.d
       - pg-data:/var/lib/postgresql/data

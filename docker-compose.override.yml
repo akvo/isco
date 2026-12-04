@@ -22,7 +22,7 @@ services:
     network_mode: service:mainnetwork
   pgadmin:
     platform: linux/amd64
-    image: dpage/pgadmin4:5.7
+    image: dpage/pgadmin4:latest
     environment:
       - PGADMIN_LISTEN_PORT=5050
       - PGADMIN_DEFAULT_EMAIL=dev@akvo.org
