@@ -7,12 +7,16 @@ agent_docs/
 task.md
 .claude/
 .env.*
+!tests/playwright/.env.e2e.example
 node_modules/
 test-results/
 playwright-report/
+tests/playwright/.auth/
+*.auth.json
 .strix/
 credentials/
 *.log
+backend/source/member_feedback.*
 db/docker-entrypoint-initdb.d/*.sql
 !db/docker-entrypoint-initdb.d/000-init.sql
 *.sql.gz
