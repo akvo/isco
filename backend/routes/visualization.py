@@ -44,15 +44,6 @@ class PeerGroupSummary(BaseModel):
         orm_mode = True
 
 
-class OrganisationSummary(BaseModel):
-    id: int
-    name: str
-    peer_group: Optional[PeerGroupSummary] = None
-
-    class Config:
-        orm_mode = True
-
-
 class IndicatorSeriesPoint(BaseModel):
     year: int
     member: Optional[float] = None
@@ -98,7 +89,7 @@ class FeedbackUploadResponse(BaseModel):
 
 
 class IndividualDashboardResponse(BaseModel):
-    organisation: OrganisationSummary
+    assigned_peer_group: Optional[PeerGroupSummary] = None
     active_peer_group: Optional[PeerGroupSummary] = None
     years: List[int]
     challenges: List[ChallengeDTO]

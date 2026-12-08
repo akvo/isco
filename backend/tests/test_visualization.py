@@ -299,11 +299,10 @@ async def test_member_user_access_own_dashboard(
     assert res.status_code == 200
 
     data = res.json()
-    assert "organisation" in data
-    assert data["organisation"]["id"] == test_setup["org_a"].id
-    assert data["organisation"]["name"] == test_setup["org_a"].name
-    assert "peer_group" in data["organisation"]
-    pg_res = data["organisation"]["peer_group"]
+    assert "organisation" not in data
+    assert test_setup["org_a"].name not in res.text
+    assert "assigned_peer_group" in data
+    pg_res = data["assigned_peer_group"]
     assert pg_res["id"] == test_setup["peer_group"].id
     assert pg_res["code"] == test_setup["peer_group"].code
 
@@ -378,26 +377,85 @@ async def test_member_user_own_organisation_query_param_allowed(
         headers=headers,
     )
     assert res.status_code == 200
-    assert res.json()["organisation"]["id"] == own_org_id
+    data = res.json()
+    assert "organisation" not in data
+    assert test_setup["org_a"].name not in res.text
+    assert data["assigned_peer_group"]["id"] == test_setup["peer_group"].id
 
 
 async def test_secretariat_admin_switch_organisation(
-    app: FastAPI, client: AsyncClient, test_setup: dict
+    app: FastAPI, client: AsyncClient, test_setup: dict, session: Session
 ):
     """
     UAC-04.2:
     secretariat_admin can pass ?organisation_id={id} to inspect any member.
     """
-    headers = {"Authorization": f"Bearer {test_setup['sec_admin_token']}"}
-    target_org_id = test_setup["org_b"].id
-    res = await client.get(
-        f"/visualization/individual-dashboard?organisation_id={target_org_id}",
-        headers=headers,
+    from models.member_message import MemberMessage
+
+    org_b_id = test_setup["org_b"].id
+    created_msg = MemberMessage(
+        organisation=org_b_id,
+        year=2024,
+        message="Org B specific verification feedback",
     )
-    assert res.status_code == 200
-    data = res.json()
-    assert data["organisation"]["id"] == target_org_id
-    assert data["organisation"]["name"] == test_setup["org_b"].name
+    session.add(created_msg)
+    session.commit()
+
+    try:
+        headers = {"Authorization": f"Bearer {test_setup['sec_admin_token']}"}
+        res = await client.get(
+            f"/visualization/individual-dashboard?organisation_id={org_b_id}",
+            headers=headers,
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert "organisation" not in data
+        assert test_setup["org_b"].name not in res.text
+        assert data["assigned_peer_group"]["id"] == test_setup["peer_group"].id
+        assert any(
+            m["message"] == "Org B specific verification feedback"
+            for m in (data.get("member_messages") or [])
+        )
+    finally:
+        session.delete(created_msg)
+        session.commit()
+
+
+async def test_individual_dashboard_json_anonymized_preserves_rbac(
+    app: FastAPI, client: AsyncClient, test_setup: dict
+):
+    """
+    TASK-06: Response JSON excludes organisation ID/name for both member and
+    secretariat_admin while enforcing cross-org 403 Forbidden RBAC.
+    """
+    member_headers = {"Authorization": f"Bearer {test_setup['user_a_token']}"}
+    res_member = await client.get(
+        "/visualization/individual-dashboard", headers=member_headers
+    )
+    assert res_member.status_code == 200
+    assert "organisation" not in res_member.json()
+    assert test_setup["org_a"].name not in res_member.text
+
+    # Member requesting another org stays blocked with 403
+    res_forbidden = await client.get(
+        "/visualization/individual-dashboard"
+        f"?organisation_id={test_setup['org_b'].id}",
+        headers=member_headers,
+    )
+    assert res_forbidden.status_code == 403
+
+    # Secretariat admin inspecting org_b sees no organisation PII in JSON
+    admin_headers = {
+        "Authorization": f"Bearer {test_setup['sec_admin_token']}"
+    }
+    res_admin = await client.get(
+        "/visualization/individual-dashboard"
+        f"?organisation_id={test_setup['org_b'].id}",
+        headers=admin_headers,
+    )
+    assert res_admin.status_code == 200
+    assert "organisation" not in res_admin.json()
+    assert test_setup["org_b"].name not in res_admin.text
 
 
 async def test_secretariat_admin_cannot_switch_to_other_isco_org_403(
@@ -469,7 +527,10 @@ async def test_secretariat_admin_default_organisation(
         "/visualization/individual-dashboard", headers=headers
     )
     assert res.status_code == 200
-    assert res.json()["organisation"]["id"] == test_setup["org_a"].id
+    data = res.json()
+    assert "organisation" not in data
+    assert test_setup["org_a"].name not in res.text
+    assert data["assigned_peer_group"]["id"] == test_setup["peer_group"].id
 
 
 async def test_non_existent_organisation_404(
@@ -501,7 +562,7 @@ async def test_organisation_without_mapped_peer_group_422(
     )
     assert res.status_code == 422
     detail = res.json().get("detail", "")
-    assert test_setup["org_c"].name in detail
+    assert test_setup["org_c"].name not in detail
     assert (
         "no mapped member type" in detail.lower()
         or "no mapped peer group" in detail.lower()
@@ -748,7 +809,7 @@ def test_service_direct_no_peer_group(session: Session):
             session=session, organisation_id=unmapped_org.id
         )
     assert exc_info.value.status_code == 422
-    assert unmapped_org.name in exc_info.value.detail
+    assert unmapped_org.name not in exc_info.value.detail
     assert "no mapped peer group" in str(exc_info.value.detail).lower()
 
 
@@ -858,6 +919,9 @@ def test_route_handler_direct_calls(session: Session, test_setup: dict):
     from unittest.mock import MagicMock
 
     service = VisualizationService()
+    service.get_individual_dashboard = MagicMock(
+        wraps=service.get_individual_dashboard
+    )
 
     # 1. Secretariat Admin accessing foreign org
     mock_req_admin = MagicMock()
@@ -873,7 +937,13 @@ def test_route_handler_direct_calls(session: Session, test_setup: dict):
         credentials=None,
         service=service,
     )
-    assert res_admin["organisation"]["id"] == test_setup["org_b"].id
+    assert service.get_individual_dashboard.call_args.kwargs[
+        "organisation_id"
+    ] == test_setup["org_b"].id
+    assert "organisation" not in res_admin
+    assert (
+        res_admin["assigned_peer_group"]["id"] == test_setup["peer_group"].id
+    )
 
     # 2. Secretariat Admin omitting organisation_id
     res_admin_default = get_individual_dashboard(
@@ -884,7 +954,14 @@ def test_route_handler_direct_calls(session: Session, test_setup: dict):
         credentials=None,
         service=service,
     )
-    assert res_admin_default["organisation"]["id"] == test_setup["org_a"].id
+    assert service.get_individual_dashboard.call_args.kwargs[
+        "organisation_id"
+    ] == test_setup["org_a"].id
+    assert "organisation" not in res_admin_default
+    assert (
+        res_admin_default["assigned_peer_group"]["id"]
+        == test_setup["peer_group"].id
+    )
 
     # 3. Member User accessing own org
     mock_req_user = MagicMock()
@@ -900,7 +977,8 @@ def test_route_handler_direct_calls(session: Session, test_setup: dict):
         credentials=None,
         service=service,
     )
-    assert res_user["organisation"]["id"] == test_setup["org_a"].id
+    assert "organisation" not in res_user
+    assert res_user["assigned_peer_group"]["id"] == test_setup["peer_group"].id
 
     # 4. Member User passing another org -> 403 Forbidden
     with pytest.raises(HTTPException) as exc_403:
@@ -1131,7 +1209,9 @@ def test_individual_dashboard_caching_and_subsequent_calls(
         years=[2022, 2023],
     )
 
-    assert res1["organisation"]["id"] == res2["organisation"]["id"]
+    assert "organisation" not in res1
+    assert "organisation" not in res2
+    assert res1["assigned_peer_group"] == res2["assigned_peer_group"]
     assert res1["years"] == res2["years"]
     assert len(res1["challenges"]) == len(res2["challenges"])
 
@@ -1172,7 +1252,7 @@ async def test_individual_dashboard_peer_group_override(
     assert len(data["peer_groups"]) >= 1
     assert data["active_peer_group"]["id"] == pg2.id
     assert (
-        data["organisation"]["peer_group"]["id"]
+        data["assigned_peer_group"]["id"]
         == test_setup["peer_group"].id
     )
 
@@ -1210,8 +1290,9 @@ async def test_individual_dashboard_unmapped_org_with_peer_group_override(
     res = await client.get(url, headers=headers)
     assert res.status_code == 200
     data = res.json()
-    assert data["organisation"]["id"] == unmapped_org_id
-    assert data["organisation"]["peer_group"] is None
+    assert "organisation" not in data
+    assert test_setup["org_c"].name not in res.text
+    assert data["assigned_peer_group"] is None
     assert data["active_peer_group"]["id"] == mapped_pg_id
     assert data["enable_peer_group_filter"] is True
 
@@ -1240,7 +1321,7 @@ def test_peer_group_filter_feature_flag_disabled(
         assert res["enable_peer_group_filter"] is False
         assert res["peer_groups"] == []
         assert (
-            res["organisation"]["peer_group"]["id"]
+            res["assigned_peer_group"]["id"]
             == test_setup["peer_group"].id
         )
     finally:

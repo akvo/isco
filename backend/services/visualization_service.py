@@ -79,10 +79,7 @@ class VisualizationService:
         if not mt_ids:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=(
-                    f"Organisation {org.name} has no mapped "
-                    "member type"
-                ),
+                detail="Organisation has no mapped member type",
             )
 
         mapping = (
@@ -97,10 +94,7 @@ class VisualizationService:
         if not mapping or not mapping.peer_group_detail:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=(
-                    f"Organisation {org.name} has no mapped "
-                    "peer group"
-                ),
+                detail="Organisation has no mapped peer group",
             )
 
         return org, mapping.peer_group_detail
@@ -232,7 +226,7 @@ class VisualizationService:
                 session=session, organisation_id=organisation_id
             )
         else:
-            org, assigned_peer_group = self.resolve_organisation_peer_group(
+            _, assigned_peer_group = self.resolve_organisation_peer_group(
                 session=session, organisation_id=organisation_id
             )
             benchmark_peer_group = assigned_peer_group
@@ -409,19 +403,15 @@ class VisualizationService:
             }
 
         return {
-            "organisation": {
-                "id": org.id,
-                "name": org.name,
-                "peer_group": (
-                    {
-                        "id": assigned_peer_group.id,
-                        "code": assigned_peer_group.code,
-                        "name": assigned_peer_group.name,
-                    }
-                    if assigned_peer_group
-                    else None
-                ),
-            },
+            "assigned_peer_group": (
+                {
+                    "id": assigned_peer_group.id,
+                    "code": assigned_peer_group.code,
+                    "name": assigned_peer_group.name,
+                }
+                if assigned_peer_group
+                else None
+            ),
             "active_peer_group": {
                 "id": benchmark_peer_group.id,
                 "code": benchmark_peer_group.code,

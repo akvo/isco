@@ -37,14 +37,10 @@ jest.mock("akvo-charts", () => ({
 }));
 
 const mockDashboardData = {
-  organisation: {
-    id: 45,
-    name: "Chocolatier Example AG",
-    peer_group: {
-      id: 2,
-      code: "large_manufacturer",
-      name: "Large Manufacturer",
-    },
+  assigned_peer_group: {
+    id: 2,
+    code: "large_manufacturer",
+    name: "Large Manufacturer",
   },
   years: [2022, 2023, 2024],
   peer_groups: [
@@ -229,8 +225,27 @@ describe("MemberDashboardPage Shell Component", () => {
     // Dropdown should only contain organisations in same ISCO (not Retail Mart SE from global list)
     const selectInput = switcher.querySelector(".ant-select-selector");
     fireEvent.mouseDown(selectInput);
-    expect(await screen.findByText("Cocoa Trader GmbH")).toBeInTheDocument();
+    const secondOrgOption = await screen.findByText("Cocoa Trader GmbH");
+    expect(secondOrgOption).toBeInTheDocument();
     expect(screen.queryByText("Retail Mart SE")).not.toBeInTheDocument();
+
+    // Switching org updates displayed title from client store without org PII in API response
+    api.get.mockResolvedValueOnce({ data: mockDashboardData });
+    fireEvent.click(secondOrgOption);
+
+    await waitFor(() => {
+      expect(api.get).toHaveBeenCalledWith(
+        "/visualization/individual-dashboard",
+        expect.objectContaining({
+          params: { organisation_id: 46 },
+        })
+      );
+      expect(
+        screen.getByText(
+          /Individual Reporting Back Dashboard – Cocoa Trader GmbH/i
+        )
+      ).toBeInTheDocument();
+    });
   });
 
   test("renders error alert with retry button when API fails", async () => {
@@ -258,10 +273,10 @@ describe("MemberDashboardPage Shell Component", () => {
     });
   });
 
-  test("renders empty state when no challenges or organisation returned", async () => {
+  test("renders empty state when no challenges returned", async () => {
     api.get.mockResolvedValueOnce({
       data: {
-        organisation: null,
+        assigned_peer_group: null,
         years: [],
         challenges: [],
       },
@@ -517,7 +532,7 @@ describe("MemberDashboardPage Shell Component", () => {
 describe("Spec 010: Collapsible challenges & Print button", () => {
   test("toggles each challenge section independently", async () => {
     const mockData = {
-      organisation: { id: 1, name: "Org A", peer_group: null },
+      assigned_peer_group: null,
       challenges: [
         { id: 10, name: "Challenge 1", indicators: [] },
         { id: 20, name: "Challenge 2", indicators: [] },
@@ -546,7 +561,7 @@ describe("Spec 010: Collapsible challenges & Print button", () => {
     jest.useFakeTimers();
     const printSpy = jest.spyOn(window, "print").mockImplementation(() => {});
     const mockData = {
-      organisation: { id: 1, name: "Org A", peer_group: null },
+      assigned_peer_group: null,
       challenges: [
         { id: 10, name: "Challenge 1", indicators: [] },
         { id: 20, name: "Challenge 2", indicators: [] },
