@@ -16,7 +16,7 @@ from typing import List, Optional
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from db.connection import get_session
-from middleware import verify_user
+from middleware import verify_user, organisations_in_same_isco
 from models.user import UserRole
 from models.organisation import Organisation
 from util.feedback_template import (
@@ -141,6 +141,31 @@ def get_individual_dashboard(
 
     # Multi-tenant RBAC resolution
     if user.role == UserRole.secretariat_admin:
+        if (
+            organisation_id is not None
+            and organisation_id != user.organisation
+        ):
+            target_org = (
+                session.query(Organisation)
+                .filter(Organisation.id == organisation_id)
+                .first()
+            )
+            if not target_org:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Organisation {organisation_id} not found",
+                )
+            allowed_org_ids = organisations_in_same_isco(
+                session=session, organisation=user.organisation
+            )
+            if organisation_id not in allowed_org_ids:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=(
+                        "You are not authorized to view an organisation "
+                        "outside your secretariat"
+                    ),
+                )
         target_org_id = (
             organisation_id
             if organisation_id is not None

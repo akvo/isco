@@ -8,6 +8,8 @@ from middleware import SECRET_KEY, ALGORITHM
 from sqlalchemy.orm import Session
 from models.user import User, UserRole
 from models.organisation import Organisation
+from models.organisation_isco import OrganisationIsco
+from models.isco_type import IscoType
 from models.organisation_member import OrganisationMember
 from models.member_type import MemberType
 from models.peer_group import PeerGroup, PeerGroupMemberType
@@ -135,6 +137,35 @@ def test_setup(session: Session):
         session.add(org_c)
         session.commit()
         session.refresh(org_c)
+
+    # Ensure Org A, Org B, Org C share the same ISCO type for sec_admin RBAC
+    isco_vis = (
+        session.query(IscoType)
+        .filter(IscoType.name == "TEST_VIS_ISCO")
+        .first()
+    )
+    if not isco_vis:
+        isco_vis = IscoType(id=None, name="TEST_VIS_ISCO")
+        session.add(isco_vis)
+        session.commit()
+        session.refresh(isco_vis)
+
+    for org_obj in (org_a, org_b, org_c):
+        existing_isco_map = (
+            session.query(OrganisationIsco)
+            .filter(
+                OrganisationIsco.organisation == org_obj.id,
+                OrganisationIsco.isco_type == isco_vis.id,
+            )
+            .first()
+        )
+        if not existing_isco_map:
+            session.add(
+                OrganisationIsco(
+                    id=None, organisation=org_obj.id, isco_type=isco_vis.id
+                )
+            )
+            session.commit()
 
     # User A (member_user in Org A)
     user_a = (
@@ -367,6 +398,64 @@ async def test_secretariat_admin_switch_organisation(
     data = res.json()
     assert data["organisation"]["id"] == target_org_id
     assert data["organisation"]["name"] == test_setup["org_b"].name
+
+
+async def test_secretariat_admin_cannot_switch_to_other_isco_org_403(
+    app: FastAPI, client: AsyncClient, test_setup: dict, session: Session
+):
+    """
+    secretariat_admin cannot inspect an organisation belonging to another ISCO.
+    """
+    other_isco = (
+        session.query(IscoType)
+        .filter(IscoType.name == "OTHER_VIS_ISCO")
+        .first()
+    )
+    if not other_isco:
+        other_isco = IscoType(id=None, name="OTHER_VIS_ISCO")
+        session.add(other_isco)
+        session.commit()
+        session.refresh(other_isco)
+
+    org_other = (
+        session.query(Organisation)
+        .filter(Organisation.code == "ORG_OTHER_ISCO")
+        .first()
+    )
+    if not org_other:
+        org_other = Organisation(
+            name="Organisation Other ISCO",
+            code="ORG_OTHER_ISCO",
+            active=True,
+        )
+        session.add(org_other)
+        session.commit()
+        session.refresh(org_other)
+
+    if (
+        not session.query(OrganisationIsco)
+        .filter(
+            OrganisationIsco.organisation == org_other.id,
+            OrganisationIsco.isco_type == other_isco.id,
+        )
+        .first()
+    ):
+        session.add(
+            OrganisationIsco(
+                id=None,
+                organisation=org_other.id,
+                isco_type=other_isco.id,
+            )
+        )
+        session.commit()
+
+    headers = {"Authorization": f"Bearer {test_setup['sec_admin_token']}"}
+    res = await client.get(
+        f"/visualization/individual-dashboard?organisation_id={org_other.id}",
+        headers=headers,
+    )
+    assert res.status_code == 403
+    assert "outside your secretariat" in res.json().get("detail", "").lower()
 
 
 async def test_secretariat_admin_default_organisation(
