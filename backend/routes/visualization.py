@@ -49,6 +49,7 @@ class IndicatorSeriesPoint(BaseModel):
     member: Optional[float] = None
     isco_median: Optional[float] = None
     gisco_median: Optional[float] = None
+    comments: Optional[List[str]] = None
 
 
 class IndicatorDTO(BaseModel):

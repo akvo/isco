@@ -5,6 +5,7 @@ Coordinates member survey answer extraction, AST formula evaluation,
 and peer group benchmark aggregation to deliver time-series comparison curves.
 """
 
+import re
 from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import extract
 from sqlalchemy.orm import Session
@@ -113,16 +114,15 @@ class VisualizationService:
                 return None
             raise
 
-    def extract_member_answers(
+    def _extract_latest_submission_ids(
         self,
         session: Session,
         organisation_id: int,
         years: List[int],
-    ) -> Dict[int, Dict[int, Any]]:
+    ) -> Tuple[List[int], Dict[int, int]]:
         """
-        Extracts submitted survey answers for organisation across target years.
-        Selects the latest submission per (year, form).
-        Returns a dictionary mapping: year -> question_id -> value/list.
+        Finds the latest submitted Data ID per (year, form) for an
+        organisation across target years.
         """
         data_rows = (
             session.query(
@@ -150,7 +150,24 @@ class VisualizationService:
                 latest_submissions[key] = row.id
                 data_to_year[row.id] = year
 
-        selected_data_ids = list(latest_submissions.values())
+        return list(latest_submissions.values()), data_to_year
+
+    def extract_member_answers(
+        self,
+        session: Session,
+        organisation_id: int,
+        years: List[int],
+    ) -> Dict[int, Dict[int, Any]]:
+        """
+        Extracts submitted survey answers for organisation across target years.
+        Selects the latest submission per (year, form).
+        Returns a dictionary mapping: year -> question_id -> value/list.
+        """
+        selected_data_ids, data_to_year = self._extract_latest_submission_ids(
+            session=session,
+            organisation_id=organisation_id,
+            years=years,
+        )
         year_answers: Dict[int, Dict[int, Any]] = {y: {} for y in years}
 
         if not selected_data_ids:
@@ -183,6 +200,79 @@ class VisualizationService:
                 year_answers[y][qid] = [curr, val]
 
         return year_answers
+
+    def extract_member_comments(
+        self,
+        session: Session,
+        organisation_id: int,
+        years: List[int],
+    ) -> Dict[int, Dict[int, List[str]]]:
+        """
+        Extracts non-empty survey question comments for organisation across
+        target years, deduplicated per (year, question_id) in display order.
+        """
+        selected_data_ids, data_to_year = self._extract_latest_submission_ids(
+            session=session,
+            organisation_id=organisation_id,
+            years=years,
+        )
+        year_comments: Dict[int, Dict[int, List[str]]] = {y: {} for y in years}
+
+        if not selected_data_ids:
+            return year_comments
+
+        comment_rows = (
+            session.query(
+                Answer.data,
+                Answer.question,
+                Answer.comment,
+                Answer.repeat_index,
+            )
+            .filter(
+                Answer.data.in_(selected_data_ids),
+                Answer.comment.isnot(None),
+            )
+            .order_by(Answer.repeat_index.asc(), Answer.id.asc())
+            .all()
+        )
+
+        for c_row in comment_rows:
+            if c_row.data not in data_to_year:
+                continue
+            cleaned = (c_row.comment or "").strip()
+            if not cleaned:
+                continue
+            y = data_to_year[c_row.data]
+            qid = c_row.question
+            existing = year_comments[y].setdefault(qid, [])
+            if cleaned not in existing:
+                existing.append(cleaned)
+
+        return year_comments
+
+    @staticmethod
+    def _extract_formula_question_ids(formula: str) -> List[int]:
+        """Returns unique resolved question IDs referenced in formula."""
+        if not formula:
+            return []
+        return list(
+            dict.fromkeys(int(m) for m in re.findall(r"\bID(\d+)\b", formula))
+        )
+
+    @staticmethod
+    def _collect_indicator_comments(
+        question_ids: List[int],
+        comments_for_year: Dict[int, List[str]],
+    ) -> Optional[List[str]]:
+        """Aggregates distinct comments across indicator questions."""
+        collected: List[str] = []
+        seen = set()
+        for qid in question_ids:
+            for comment in comments_for_year.get(qid, []):
+                if comment not in seen:
+                    seen.add(comment)
+                    collected.append(comment)
+        return collected if collected else None
 
     def get_individual_dashboard(
         self,
@@ -233,8 +323,13 @@ class VisualizationService:
 
         resolved_years = self.benchmark_service.resolve_years(years)
 
-        # 1. Extract member survey submissions
+        # 1. Extract member survey submissions and question comments
         year_answers = self.extract_member_answers(
+            session=session,
+            organisation_id=organisation_id,
+            years=resolved_years,
+        )
+        year_comments = self.extract_member_comments(
             session=session,
             organisation_id=organisation_id,
             years=resolved_years,
@@ -267,6 +362,9 @@ class VisualizationService:
                 ind_id = ind["id"]
                 formula = ind["formula"]
                 resolved_formula = self.resolver.resolve_formula(formula)
+                resolved_qids = self._extract_formula_question_ids(
+                    resolved_formula
+                )
                 year_index_qid = ind.get("year_index_question")
                 resolved_year_qid = (
                     self.resolver.resolve_question_id(year_index_qid)
@@ -277,6 +375,9 @@ class VisualizationService:
                 series = []
                 if resolved_year_qid:
                     member_values_by_year: Dict[int, Optional[float]] = {}
+                    member_comments_by_year: Dict[
+                        int, Optional[List[str]]
+                    ] = {}
                     for sub_y in sorted(resolved_years):
                         answers_for_year = year_answers.get(sub_y, {})
                         if not answers_for_year:
@@ -293,6 +394,13 @@ class VisualizationService:
                             if target_year is None:
                                 target_year = sub_y
                             member_values_by_year[target_year] = calc_val
+                            ind_comments = self._collect_indicator_comments(
+                                resolved_qids, year_comments.get(sub_y, {})
+                            )
+                            if ind_comments:
+                                member_comments_by_year[target_year] = (
+                                    ind_comments
+                                )
 
                     for y in resolved_years:
                         calc_val = member_values_by_year.get(y)
@@ -303,6 +411,7 @@ class VisualizationService:
                                 "member": calc_val,
                                 "isco_median": b_pt.get("isco_median"),
                                 "gisco_median": b_pt.get("gisco_median"),
+                                "comments": member_comments_by_year.get(y),
                             }
                         )
                 else:
@@ -323,6 +432,10 @@ class VisualizationService:
                                 "member": calc_val,
                                 "isco_median": b_pt.get("isco_median"),
                                 "gisco_median": b_pt.get("gisco_median"),
+                                "comments": self._collect_indicator_comments(
+                                    resolved_qids,
+                                    year_comments.get(y, {}),
+                                ),
                             }
                         )
 

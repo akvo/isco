@@ -1940,3 +1940,236 @@ async def test_upload_feedback_validation_errors(
         headers=headers_admin,
     )
     assert res_large.status_code == 413
+
+
+def test_extract_member_comments_and_dashboard_series_aggregation(
+    session: Session, test_setup: dict
+):
+    """
+    TASK-05: Verifies question comment extraction, deduplication across
+    multi-question indicators & repeat rows, empty/whitespace filtering,
+    and None when a year has no comments.
+    """
+    from services.visualization_service import VisualizationService
+
+    service = VisualizationService()
+    org_a = test_setup["org_a"]
+
+    form = session.query(Form).filter(Form.id == 7).first()
+    if not form:
+        form = Form(
+            id=7,
+            name="Member Survey Webform",
+            description="Test",
+            enable_prefilled_value=False,
+            languages=["en"],
+        )
+        session.add(form)
+        session.commit()
+
+    qg = session.query(QuestionGroup).filter(QuestionGroup.form == 7).first()
+    if not qg:
+        qg = QuestionGroup(
+            id=7790,
+            form=7,
+            name="Test Group",
+            translations=[],
+            repeat=False,
+            order=1,
+            description=None,
+            repeat_text=None,
+            leading_question=None,
+            show_repeat_in_question_level=False,
+        )
+        session.add(qg)
+        session.commit()
+
+    qid_840 = service.resolver.resolve_question_id(840)
+    qid_841 = service.resolver.resolve_question_id(841)
+    for qid in (qid_840, qid_841):
+        if not session.query(Question).filter(Question.id == qid).first():
+            session.add(
+                Question(
+                    id=qid,
+                    name=f"Q{qid}",
+                    form=7,
+                    question_group=qg.id,
+                    translations=[],
+                    mandatory=False,
+                    datapoint_name=False,
+                    variable_name=f"ID{qid}",
+                    type=QuestionType.number,
+                    personal_data=False,
+                    rule={},
+                    tooltip=None,
+                    cascade=None,
+                    tooltip_translations=[],
+                    repeating_objects=[],
+                    order=qid,
+                    core_mandatory=False,
+                    deactivate=False,
+                    autofield={},
+                )
+            )
+            session.commit()
+
+    sub_2022 = datetime(2022, 6, 15, 12, 0, 0)
+    sub_2023 = datetime(2023, 6, 15, 12, 0, 0)
+    data_2022 = Data(
+        name="Org A 2022 Comments",
+        form=7,
+        geo=[],
+        locked_by=None,
+        created_by=1,
+        organisation=org_a.id,
+        submitted_by=1,
+        created=sub_2022,
+        updated=sub_2022,
+        submitted=sub_2022,
+    )
+    data_2023 = Data(
+        name="Org A 2023 Comments",
+        form=7,
+        geo=[],
+        locked_by=None,
+        created_by=1,
+        organisation=org_a.id,
+        submitted_by=1,
+        created=sub_2023,
+        updated=sub_2023,
+        submitted=sub_2023,
+    )
+    session.add_all([data_2022, data_2023])
+    session.commit()
+    session.refresh(data_2022)
+    session.refresh(data_2023)
+
+    session.add_all(
+        [
+            Answer(
+                data=data_2022.id,
+                question=qid_840,
+                created=sub_2022,
+                value=10.0,
+                repeat_index=0,
+                comment="  Verified farm list  ",
+            ),
+            Answer(
+                data=data_2022.id,
+                question=qid_840,
+                created=sub_2022,
+                value=5.0,
+                repeat_index=1,
+                comment="Verified farm list",
+            ),
+            Answer(
+                data=data_2022.id,
+                question=qid_841,
+                created=sub_2022,
+                value=20.0,
+                repeat_index=0,
+                comment="Includes cooperative polygons",
+            ),
+            Answer(
+                data=data_2023.id,
+                question=qid_840,
+                created=sub_2023,
+                value=15.0,
+                repeat_index=0,
+                comment="   ",
+            ),
+        ]
+    )
+    session.commit()
+
+    res = service.get_individual_dashboard(
+        session=session,
+        organisation_id=org_a.id,
+        years=[2022, 2023],
+    )
+
+    traceable_ind = None
+    for ch in res["challenges"]:
+        for ind in ch["indicators"]:
+            if ind["id"] == "sourced_traceable":
+                traceable_ind = ind
+                break
+        if traceable_ind:
+            break
+
+    assert traceable_ind is not None
+    pt_2022 = next(s for s in traceable_ind["series"] if s["year"] == 2022)
+    pt_2023 = next(s for s in traceable_ind["series"] if s["year"] == 2023)
+
+    assert pt_2022["comments"] == [
+        "Verified farm list",
+        "Includes cooperative polygons",
+    ]
+    assert pt_2023["comments"] is None
+
+
+def test_individual_dashboard_year_index_remaps_comments():
+    """
+    TASK-05: Verifies comments on year_index_question indicators follow
+    the remapped target_year.
+    """
+    from unittest.mock import MagicMock
+    from services.visualization_service import VisualizationService
+
+    service = VisualizationService()
+    mock_session = MagicMock()
+    mock_org = MagicMock()
+    mock_org.id = 1
+    mock_pg = MagicMock()
+    mock_pg.id = 10
+    mock_pg.code = "TEST"
+    mock_pg.name = "Test PG"
+    service.resolve_organisation_peer_group = MagicMock(
+        return_value=(mock_org, mock_pg)
+    )
+
+    qid_950 = service.resolver.resolve_question_id(950)
+    qid_845 = service.resolver.resolve_question_id(845)
+    qid_1215 = service.resolver.resolve_question_id(1215)
+
+    service.extract_member_answers = MagicMock(
+        return_value={
+            2022: {},
+            2023: {qid_950: 45.0, qid_845: 100.0, qid_1215: 2022.0},
+        }
+    )
+    service.extract_member_comments = MagicMock(
+        return_value={
+            2022: {},
+            2023: {qid_950: ["2022 benchmark study verified"]},
+        }
+    )
+    service.benchmark_service.get_peer_group_benchmarks = MagicMock(
+        return_value={}
+    )
+    (
+        mock_session.query.return_value.filter.return_value
+        .order_by.return_value.all.return_value
+    ) = []
+    mock_session.query.return_value.order_by.return_value.all.return_value = []
+
+    res = service.get_individual_dashboard(
+        session=mock_session,
+        organisation_id=1,
+        years=[2022, 2023],
+    )
+
+    target_ind = None
+    for ch in res["challenges"]:
+        for ind in ch["indicators"]:
+            if ind["id"] == "li_benchmark_above_100":
+                target_ind = ind
+                break
+        if target_ind:
+            break
+
+    assert target_ind is not None
+    pt_2022 = next(s for s in target_ind["series"] if s["year"] == 2022)
+    pt_2023 = next(s for s in target_ind["series"] if s["year"] == 2023)
+    assert pt_2022["comments"] == ["2022 benchmark study verified"]
+    assert pt_2023["comments"] is None

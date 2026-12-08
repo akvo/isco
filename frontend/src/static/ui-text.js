@@ -55,6 +55,7 @@ const uiText = {
     dashboardPolarityLowerBetter: "Lower is better",
     dashboardPolarityHigherBetter: "Higher is better",
     dashboardDataUnavailable: "N/A",
+    dashboardTooltipComments: "Comments",
     dashboardTitle: "Individual Reporting Back Dashboard",
     dashboardSubtitlePrefix:
       "Overview of performance per challenge – Member vs",
@@ -492,6 +493,7 @@ const uiText = {
     dashboardPolarityLowerBetter: "Niedrigerer Wert = Besser",
     dashboardPolarityHigherBetter: "Höherer Wert = Besser",
     dashboardDataUnavailable: "k.A.",
+    dashboardTooltipComments: "Kommentare",
     dashboardTitle: "Individuelles Reporting-Back Dashboard",
     dashboardSubtitlePrefix:
       "Leistungsübersicht pro Herausforderung – Mitglied vs.",

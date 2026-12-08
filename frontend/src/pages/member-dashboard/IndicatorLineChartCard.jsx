@@ -58,6 +58,59 @@ const formatPercent = (val, naText = "N/A", scaleFactor = 1) => {
   return `${scaled.toFixed(1)}%`;
 };
 
+export const escapeHtml = (val) =>
+  String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+export const formatChartTooltip = (
+  params,
+  seriesData = [],
+  naLabel = "N/A",
+  commentsLabel = "Comments"
+) => {
+  if (!Array.isArray(params) || params.length === 0) {
+    return "";
+  }
+  const first = params[0];
+  const yearLabel = escapeHtml(first?.axisValueLabel ?? first?.axisValue ?? "");
+  const rowsHtml = params
+    .map((item) => {
+      const val =
+        item?.value !== null && typeof item?.value !== "undefined"
+          ? `${escapeHtml(item.value)}%`
+          : escapeHtml(naLabel);
+      const marker = item?.marker || "";
+      const name = escapeHtml(item?.seriesName || "");
+      return `<div style="display:flex;justify-content:space-between;gap:12px;"><span>${marker}${name}</span><strong>${val}</strong></div>`;
+    })
+    .join("");
+
+  const dataIndex = first?.dataIndex;
+  const rawComments =
+    typeof dataIndex === "number" ? seriesData?.[dataIndex]?.comments : null;
+  const comments = Array.isArray(rawComments)
+    ? rawComments
+        .map((c) => (typeof c === "string" ? c.trim() : ""))
+        .filter(Boolean)
+    : [];
+
+  let commentsHtml = "";
+  if (comments.length > 0) {
+    const itemsHtml = comments
+      .map((c) => `<div style="margin-top:2px;">&bull; ${escapeHtml(c)}</div>`)
+      .join("");
+    commentsHtml = `<div style="max-width:280px;white-space:normal;word-break:break-word;margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;font-size:12px;color:#475569;"><div style="font-weight:600;color:#1e293b;margin-bottom:2px;">${escapeHtml(
+      commentsLabel
+    )}</div>${itemsHtml}</div>`;
+  }
+
+  return `<div style="min-width:160px;"><div style="font-weight:600;margin-bottom:4px;">${yearLabel}</div>${rowsHtml}${commentsHtml}</div>`;
+};
+
 const IndicatorLineChartCard = ({
   indicator,
   organisationName = "",
@@ -242,10 +295,14 @@ const IndicatorLineChartCard = ({
       },
       tooltip: {
         trigger: "axis",
-        valueFormatter: (value) =>
-          value !== null && typeof value !== "undefined"
-            ? `${value}%`
-            : naLabel,
+        confine: true,
+        formatter: (params) =>
+          formatChartTooltip(
+            params,
+            indicator?.series || [],
+            naLabel,
+            text.dashboardTooltipComments || "Comments"
+          ),
       },
       legend: {
         show: true,
@@ -317,7 +374,7 @@ const IndicatorLineChartCard = ({
         },
       ],
     };
-  }, [chartSeriesMeta, naLabel, hideToolbox]);
+  }, [chartSeriesMeta, indicator, naLabel, hideToolbox, text]);
 
   const tableColumns = useMemo(() => {
     const baseColumns = [
@@ -494,6 +551,7 @@ IndicatorLineChartCard.propTypes = {
         member: PropTypes.number,
         isco_median: PropTypes.number,
         gisco_median: PropTypes.number,
+        comments: PropTypes.arrayOf(PropTypes.string),
       })
     ),
   }),
