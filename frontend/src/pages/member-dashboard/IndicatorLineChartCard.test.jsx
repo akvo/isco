@@ -336,6 +336,15 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
 
     expect(screen.getByText("Indicator without Unit")).toBeInTheDocument();
 
+    // Preserves non-percentage custom unit fallback instead of overriding to Percentage
+    rerender(
+      <IndicatorLineChartCard
+        indicator={{ ...indicatorWithoutUnit, unit: "tonnes" }}
+        peerGroupName="Trader / Processor"
+      />
+    );
+    expect(screen.getByText("tonnes")).toBeInTheDocument();
+
     // Rerender with null indicator
     rerender(
       <IndicatorLineChartCard indicator={null} peerGroupName="Trader" />

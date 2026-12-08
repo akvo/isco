@@ -145,16 +145,6 @@ def get_individual_dashboard(
             organisation_id is not None
             and organisation_id != user.organisation
         ):
-            target_org = (
-                session.query(Organisation)
-                .filter(Organisation.id == organisation_id)
-                .first()
-            )
-            if not target_org:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail=f"Organisation {organisation_id} not found",
-                )
             allowed_org_ids = organisations_in_same_isco(
                 session=session, organisation=user.organisation
             )

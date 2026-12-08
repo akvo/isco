@@ -475,14 +475,17 @@ async def test_secretariat_admin_default_organisation(
 async def test_non_existent_organisation_404(
     app: FastAPI, client: AsyncClient, test_setup: dict
 ):
-    """TAC-04.4: Non-existent organisation returns 404 Not Found."""
+    """
+    Anti-enumeration RBAC: Out-of-scope / non-existent organisation_id
+    returns 403 Forbidden before existence lookup.
+    """
     headers = {"Authorization": f"Bearer {test_setup['sec_admin_token']}"}
     res = await client.get(
         "/visualization/individual-dashboard?organisation_id=999999",
         headers=headers,
     )
-    assert res.status_code == 404
-    assert "not found" in res.json().get("detail", "").lower()
+    assert res.status_code == 403
+    assert "outside your secretariat" in res.json().get("detail", "").lower()
 
 
 async def test_organisation_without_mapped_peer_group_422(

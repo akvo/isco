@@ -96,7 +96,10 @@ const IndicatorLineChartCard = ({
     }
     const normalized = indicator.unit.toLowerCase();
     const displayUnit = normalized === "ratio" ? "percentage" : normalized;
-    return text.units?.[displayUnit] || "Percentage";
+    return (
+      text.units?.[displayUnit] ||
+      (displayUnit === "percentage" ? "Percentage" : indicator.unit)
+    );
   }, [indicator, text]);
 
   const indicatorDescription = useMemo(() => {
