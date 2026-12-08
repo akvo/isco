@@ -23,7 +23,7 @@ const uiText = {
       </Fragment>
     ),
     // Navigation
-    navDashboard: "Member Dashboard",
+    navDashboard: "Dashboard",
     navSurvey: "Survey",
     navDefinitions: "Definitions",
     navFeedback: "Feedback",
@@ -460,7 +460,7 @@ const uiText = {
     ),
     // Navigation
     back: "Back",
-    navDashboard: "Mitglieder-Dashboard",
+    navDashboard: "Dashboard",
     navSurvey: "Umfrage",
     navDefinitions: "Definitionen",
     navFeedback: "Feedback",
