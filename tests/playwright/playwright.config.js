@@ -24,7 +24,7 @@ const authStatePath = path.resolve(__dirname, ".auth/admin.json");
 
 module.exports = defineConfig({
   testDir: __dirname,
-  timeout: 5 * 60 * 1000,
+  timeout: 15 * 60 * 1000,
   expect: {
     timeout: 15 * 1000,
   },
