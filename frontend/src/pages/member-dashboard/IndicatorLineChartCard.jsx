@@ -2,7 +2,8 @@ import React, { useMemo, useCallback } from "react";
 import PropTypes from "prop-types";
 import { Card, Tag, Table, Tooltip, Button } from "antd";
 import { InfoCircleOutlined } from "@ant-design/icons";
-import { FaFileCsv } from "react-icons/fa";
+import { FaFileExcel } from "react-icons/fa";
+import { Excel } from "antd-table-saveas-excel";
 import { Line } from "akvo-charts";
 import "akvo-charts/dist/index.css";
 import { store } from "../../lib";
@@ -189,7 +190,7 @@ const IndicatorLineChartCard = ({
     scaleFactor,
   ]);
 
-  const handleDownloadCsv = useCallback(() => {
+  const handleDownloadXlsx = useCallback(() => {
     const {
       years,
       memberData,
@@ -200,32 +201,24 @@ const IndicatorLineChartCard = ({
       iscoLegend,
       chartFileName,
     } = chartSeriesMeta;
-    const headers = [
-      text.dashboardTableColYear || "Year",
-      memberLegend,
-      giscoLegend,
-      iscoLegend,
+    const columns = [
+      { title: text.dashboardTableColYear || "Year", dataIndex: "year" },
+      { title: memberLegend, dataIndex: "member" },
+      { title: giscoLegend, dataIndex: "gisco" },
+      { title: iscoLegend, dataIndex: "isco" },
     ];
-    const rows = years.map((yr, idx) => [
-      yr,
-      memberData[idx] ?? "",
-      giscoData[idx] ?? "",
-      iscoData[idx] ?? "",
-    ]);
-    const csvContent = [headers, ...rows]
-      .map((row) => row.map((cell) => JSON.stringify(cell ?? "")).join(","))
-      .join("\n");
-    const blob = new Blob([csvContent], {
-      type: "text/csv;charset=utf-8;",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.setAttribute("download", `${chartFileName}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    const rows = years.map((yr, idx) => ({
+      year: yr,
+      member: memberData[idx] ?? "",
+      gisco: giscoData[idx] ?? "",
+      isco: iscoData[idx] ?? "",
+    }));
+    const excel = new Excel();
+    excel
+      .addSheet("data")
+      .addColumns(columns)
+      .addDataSource(rows)
+      .saveAs(`${chartFileName}.xlsx`);
   }, [chartSeriesMeta, text]);
 
   const rawConfig = useMemo(() => {
@@ -375,19 +368,19 @@ const IndicatorLineChartCard = ({
     if (!hideToolbox) {
       baseColumns.push({
         title: (
-          <Tooltip title={text.dashboardDownloadCsv || "Download CSV"}>
+          <Tooltip title={text.dashboardDownloadXlsx || "Download XLSX"}>
             <Button
               type="text"
               size="small"
-              icon={<FaFileCsv />}
-              onClick={handleDownloadCsv}
-              className="download-csv-btn"
-              data-testid="download-csv-btn"
-              aria-label={text.dashboardDownloadCsv || "Download CSV"}
+              icon={<FaFileExcel />}
+              onClick={handleDownloadXlsx}
+              className="download-xlsx-btn"
+              data-testid="download-xlsx-btn"
+              aria-label={text.dashboardDownloadXlsx || "Download XLSX"}
             />
           </Tooltip>
         ),
-        key: "download_csv",
+        key: "download_xlsx",
         align: "right",
         width: 36,
         className: "col-action",
@@ -396,7 +389,7 @@ const IndicatorLineChartCard = ({
     }
 
     return baseColumns;
-  }, [text, aggLabels, naLabel, scaleFactor, hideToolbox, handleDownloadCsv]);
+  }, [text, aggLabels, naLabel, scaleFactor, hideToolbox, handleDownloadXlsx]);
 
   const tableDataSource = useMemo(() => {
     return (indicator?.series || []).map((s) => ({

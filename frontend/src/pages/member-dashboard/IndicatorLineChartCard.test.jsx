@@ -16,6 +16,22 @@ beforeAll(() => {
     };
 });
 
+// Mock antd-table-saveas-excel to verify XLSX export behavior
+const mockExcelSaveAs = jest.fn();
+const mockExcelAddDataSource = jest.fn(() => ({ saveAs: mockExcelSaveAs }));
+const mockExcelAddColumns = jest.fn(() => ({
+  addDataSource: mockExcelAddDataSource,
+}));
+const mockExcelAddSheet = jest.fn(() => ({
+  addColumns: mockExcelAddColumns,
+}));
+
+jest.mock("antd-table-saveas-excel", () => ({
+  Excel: jest.fn(() => ({
+    addSheet: mockExcelAddSheet,
+  })),
+}));
+
 // Mock akvo-charts Line component to inspect rawConfig in tests
 jest.mock("akvo-charts", () => ({
   __esModule: true,
@@ -218,12 +234,21 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     expect(screen.getByText("4.1%")).toBeInTheDocument();
   });
 
-  test("renders compact Download CSV icon button in the table header and hides it when hideToolbox is true", () => {
-    window.URL.createObjectURL = jest.fn(() => "blob:http://localhost/csv");
-    window.URL.revokeObjectURL = jest.fn();
-    const clickSpy = jest
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(() => {});
+  test("renders compact Download XLSX icon button in the table header and hides it when hideToolbox is true", () => {
+    jest.clearAllMocks();
+    const { Excel } = require("antd-table-saveas-excel");
+    Excel.mockImplementation(() => ({
+      addSheet: mockExcelAddSheet,
+    }));
+    mockExcelAddSheet.mockImplementation(() => ({
+      addColumns: mockExcelAddColumns,
+    }));
+    mockExcelAddColumns.mockImplementation(() => ({
+      addDataSource: mockExcelAddDataSource,
+    }));
+    mockExcelAddDataSource.mockImplementation(() => ({
+      saveAs: mockExcelSaveAs,
+    }));
 
     const { container, rerender } = render(
       <IndicatorLineChartCard
@@ -232,16 +257,26 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
       />
     );
 
-    const downloadBtn = screen.getByTestId("download-csv-btn");
+    const downloadBtn = screen.getByTestId("download-xlsx-btn");
     expect(downloadBtn).toBeInTheDocument();
     expect(downloadBtn.closest("thead")).not.toBeNull();
-    expect(container.querySelector(".download-csv-btn")).toBeInTheDocument();
+    expect(container.querySelector(".download-xlsx-btn")).toBeInTheDocument();
 
     fireEvent.click(downloadBtn);
-    expect(window.URL.createObjectURL).toHaveBeenCalledTimes(1);
-    expect(clickSpy).toHaveBeenCalledTimes(1);
-    expect(window.URL.revokeObjectURL).toHaveBeenCalledWith(
-      "blob:http://localhost/csv"
+    expect(mockExcelAddSheet).toHaveBeenCalledWith("data");
+    expect(mockExcelAddColumns).toHaveBeenCalledWith([
+      { title: "Year", dataIndex: "year" },
+      { title: "Member", dataIndex: "member" },
+      { title: "GISCO Peer Median", dataIndex: "gisco" },
+      { title: "ISCO Peer Median", dataIndex: "isco" },
+    ]);
+    expect(mockExcelAddDataSource).toHaveBeenCalledWith([
+      { year: "2022", member: 34.2, gisco: 37, isco: 36.4 },
+      { year: "2023", member: 70.6, gisco: 65, isco: 70 },
+      { year: "2024", member: 48.5, gisco: 49, isco: 46.5 },
+    ]);
+    expect(mockExcelSaveAs).toHaveBeenCalledWith(
+      "sourced_directly_large_manufacturer.xlsx"
     );
 
     rerender(
@@ -251,8 +286,7 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
         hideToolbox
       />
     );
-    expect(screen.queryByTestId("download-csv-btn")).not.toBeInTheDocument();
-    clickSpy.mockRestore();
+    expect(screen.queryByTestId("download-xlsx-btn")).not.toBeInTheDocument();
   });
 
   test("renders localized German translations when language is de", () => {
