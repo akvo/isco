@@ -98,6 +98,13 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     // Check xAxis years
     expect(rawConfig.xAxis.data).toEqual(["2022", "2023", "2024"]);
 
+    // Check legend order: Member, GISCO, ISCO
+    expect(rawConfig.legend.data).toEqual([
+      "Member",
+      "GISCO Peer Median",
+      "ISCO Peer Median",
+    ]);
+
     // Check 3 series curves
     expect(rawConfig.series).toHaveLength(3);
 
@@ -113,32 +120,9 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     expect(memberSeries.connectNulls).toBe(false);
     expect(memberSeries.data).toEqual([34.2, 70.6, 48.5]);
 
-    // 2. ISCO Peer Median curve: Dashed sky blue (#0284c7), 2px width, rect symbol
-    const iscoSeries = rawConfig.series[1];
-    expect(iscoSeries.name).toBe("ISCO Peer Median");
-    expect(iscoSeries.type).toBe("line");
-    expect(iscoSeries.itemStyle.color).toBe("#0284c7");
-    expect(iscoSeries.lineStyle.width).toBe(2);
-    expect(iscoSeries.lineStyle.type).toBe("dashed");
-    expect(iscoSeries.symbol).toBe("rect");
-    expect(iscoSeries.symbolSize).toBe(6);
-    expect(iscoSeries.connectNulls).toBe(false);
-    expect(iscoSeries.data).toEqual([36.4, 70.0, 46.5]);
-
-    // 3. GISCO Peer Median curve: Dotted amber (#f59e0b), 2px width, triangle symbol
-    const giscoSeries = rawConfig.series[2];
+    // 2. GISCO Peer Median curve: Dotted amber (#f59e0b), 2px width, triangle symbol
+    const giscoSeries = rawConfig.series[1];
     expect(giscoSeries.name).toBe("GISCO Peer Median");
-    expect(rawConfig.toolbox.show).toBe(true);
-    expect(rawConfig.toolbox.feature.saveAsImage).toEqual({
-      show: true,
-      name: "sourced_directly_large_manufacturer",
-    });
-    expect(rawConfig.toolbox.feature.dataView).toEqual({
-      show: true,
-      readOnly: true,
-    });
-    expect(rawConfig.toolbox.feature.myDownloadCsv.show).toBe(true);
-    expect(rawConfig.toolbox.feature.myDownloadCsv.title).toBe("Download CSV");
     expect(giscoSeries.type).toBe("line");
     expect(giscoSeries.itemStyle.color).toBe("#f59e0b");
     expect(giscoSeries.lineStyle.width).toBe(2);
@@ -147,6 +131,25 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     expect(giscoSeries.symbolSize).toBe(6);
     expect(giscoSeries.connectNulls).toBe(false);
     expect(giscoSeries.data).toEqual([37.0, 65.0, 49.0]);
+
+    // 3. ISCO Peer Median curve: Dashed sky blue (#0284c7), 2px width, rect symbol
+    const iscoSeries = rawConfig.series[2];
+    expect(iscoSeries.name).toBe("ISCO Peer Median");
+    expect(rawConfig.toolbox.show).toBe(true);
+    expect(rawConfig.toolbox.feature.saveAsImage).toEqual({
+      show: true,
+      name: "sourced_directly_large_manufacturer",
+    });
+    expect(rawConfig.toolbox.feature.dataView).toBeUndefined();
+    expect(rawConfig.toolbox.feature.myDownloadCsv).toBeUndefined();
+    expect(iscoSeries.type).toBe("line");
+    expect(iscoSeries.itemStyle.color).toBe("#0284c7");
+    expect(iscoSeries.lineStyle.width).toBe(2);
+    expect(iscoSeries.lineStyle.type).toBe("dashed");
+    expect(iscoSeries.symbol).toBe("rect");
+    expect(iscoSeries.symbolSize).toBe(6);
+    expect(iscoSeries.connectNulls).toBe(false);
+    expect(iscoSeries.data).toEqual([36.4, 70.0, 46.5]);
   });
 
   test("handles missing survey years as disconnected null gaps without breaking (UAC-06.3, TAC-06.4)", () => {
@@ -179,19 +182,28 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     expect(polarityTag.closest(".polarity-badge-lower")).toBeInTheDocument();
   });
 
-  test("renders accompanying compact data grid beneath the chart with exact values and N/A for missing data (UAC-06.5)", () => {
-    render(
+  test("renders accompanying compact data grid in Year, Member, GISCO, ISCO order and Percentage badge for ratio unit", () => {
+    const { container } = render(
       <IndicatorLineChartCard
         indicator={mockIndicatorWithMissingDataAndInvertedPolarity}
         peerGroupName="Large Manufacturer"
       />
     );
 
-    // Table Column Headers
-    expect(screen.getByText("Year")).toBeInTheDocument();
-    expect(screen.getByText("Member")).toBeInTheDocument();
-    expect(screen.getByText("ISCO Peer Median")).toBeInTheDocument();
-    expect(screen.getByText("GISCO Peer Median")).toBeInTheDocument();
+    // Ratio unit should display Percentage badge instead of Ratio
+    expect(screen.getByText("Percentage")).toBeInTheDocument();
+    expect(screen.queryByText("Ratio")).not.toBeInTheDocument();
+
+    // Table Column Headers in exact order: Year, Member, GISCO, ISCO
+    const headers = Array.from(container.querySelectorAll("thead th"))
+      .map((th) => th.textContent)
+      .filter(Boolean);
+    expect(headers).toEqual([
+      "Year",
+      "Member",
+      "GISCO Peer Median",
+      "ISCO Peer Median",
+    ]);
 
     // Row 2022: Member is null -> N/A
     expect(screen.getByText("2022")).toBeInTheDocument();
@@ -204,6 +216,43 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     expect(screen.getByText("3.8%")).toBeInTheDocument();
     expect(screen.getByText("4.4%")).toBeInTheDocument();
     expect(screen.getByText("4.1%")).toBeInTheDocument();
+  });
+
+  test("renders compact Download CSV icon button in the table header and hides it when hideToolbox is true", () => {
+    window.URL.createObjectURL = jest.fn(() => "blob:http://localhost/csv");
+    window.URL.revokeObjectURL = jest.fn();
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    const { container, rerender } = render(
+      <IndicatorLineChartCard
+        indicator={mockIndicatorPercentage}
+        peerGroupName="Large Manufacturer"
+      />
+    );
+
+    const downloadBtn = screen.getByTestId("download-csv-btn");
+    expect(downloadBtn).toBeInTheDocument();
+    expect(downloadBtn.closest("thead")).not.toBeNull();
+    expect(container.querySelector(".download-csv-btn")).toBeInTheDocument();
+
+    fireEvent.click(downloadBtn);
+    expect(window.URL.createObjectURL).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(window.URL.revokeObjectURL).toHaveBeenCalledWith(
+      "blob:http://localhost/csv"
+    );
+
+    rerender(
+      <IndicatorLineChartCard
+        indicator={mockIndicatorPercentage}
+        peerGroupName="Large Manufacturer"
+        hideToolbox
+      />
+    );
+    expect(screen.queryByTestId("download-csv-btn")).not.toBeInTheDocument();
+    clickSpy.mockRestore();
   });
 
   test("renders localized German translations when language is de", () => {
@@ -378,8 +427,8 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     const meanConfig = JSON.parse(
       screen.getByTestId("akvo-line-chart").getAttribute("data-rawconfig")
     );
-    expect(meanConfig.series[1].name).toBe("ISCO Peer Average");
-    expect(meanConfig.series[2].name).toBe("GISCO Peer Average");
+    expect(meanConfig.series[1].name).toBe("GISCO Peer Average");
+    expect(meanConfig.series[2].name).toBe("ISCO Peer Average");
     expect(screen.getByText("ISCO Peer Average")).toBeInTheDocument();
     expect(screen.getByText("GISCO Peer Average")).toBeInTheDocument();
 
@@ -394,8 +443,8 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     const maxConfig = JSON.parse(
       screen.getByTestId("akvo-line-chart").getAttribute("data-rawconfig")
     );
-    expect(maxConfig.series[1].name).toBe("ISCO Peer Max");
-    expect(maxConfig.series[2].name).toBe("GISCO Peer Max");
+    expect(maxConfig.series[1].name).toBe("GISCO Peer Max");
+    expect(maxConfig.series[2].name).toBe("ISCO Peer Max");
     expect(screen.getByText("ISCO Peer Max")).toBeInTheDocument();
     expect(screen.getByText("GISCO Peer Max")).toBeInTheDocument();
   });

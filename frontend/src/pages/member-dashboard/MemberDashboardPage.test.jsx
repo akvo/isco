@@ -113,6 +113,11 @@ const mockOrganisations = [
   { id: 47, name: "Retail Mart SE", active: true },
 ];
 
+const mockSameIscoOrganisations = [
+  { id: 45, name: "Chocolatier Example AG", active: true },
+  { id: 46, name: "Cocoa Trader GmbH", active: true },
+];
+
 describe("MemberDashboardPage Shell Component", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -130,6 +135,7 @@ describe("MemberDashboardPage Shell Component", () => {
       s.optionValues = {
         ...s.optionValues,
         organisation: mockOrganisations,
+        organisationInSameIsco: mockSameIscoOrganisations,
       };
     });
   });
@@ -219,6 +225,12 @@ describe("MemberDashboardPage Shell Component", () => {
         params: { organisation_id: 45 },
       })
     );
+
+    // Dropdown should only contain organisations in same ISCO (not Retail Mart SE from global list)
+    const selectInput = switcher.querySelector(".ant-select-selector");
+    fireEvent.mouseDown(selectInput);
+    expect(await screen.findByText("Cocoa Trader GmbH")).toBeInTheDocument();
+    expect(screen.queryByText("Retail Mart SE")).not.toBeInTheDocument();
   });
 
   test("renders error alert with retry button when API fails", async () => {
@@ -412,6 +424,7 @@ describe("MemberDashboardPage Shell Component", () => {
       };
       s.optionValues = {
         organisation: mockOrganisations,
+        organisationInSameIsco: mockSameIscoOrganisations,
       };
     });
 
@@ -442,6 +455,7 @@ describe("MemberDashboardPage Shell Component", () => {
       };
       s.optionValues = {
         organisation: mockOrganisations,
+        organisationInSameIsco: mockSameIscoOrganisations,
       };
     });
 

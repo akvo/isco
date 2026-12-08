@@ -1,7 +1,8 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useCallback } from "react";
 import PropTypes from "prop-types";
-import { Card, Tag, Table, Tooltip } from "antd";
+import { Card, Tag, Table, Tooltip, Button } from "antd";
 import { InfoCircleOutlined } from "@ant-design/icons";
+import { FaFileCsv } from "react-icons/fa";
 import { Line } from "akvo-charts";
 import "akvo-charts/dist/index.css";
 import { store } from "../../lib";
@@ -93,7 +94,9 @@ const IndicatorLineChartCard = ({
     if (!indicator?.unit) {
       return "";
     }
-    return text.units?.[indicator.unit.toLowerCase()] || indicator.unit;
+    const normalized = indicator.unit.toLowerCase();
+    const displayUnit = normalized === "ratio" ? "percentage" : normalized;
+    return text.units?.[displayUnit] || "Percentage";
   }, [indicator, text]);
 
   const indicatorDescription = useMemo(() => {
@@ -127,27 +130,28 @@ const IndicatorLineChartCard = ({
     [indicator]
   );
 
-  const rawConfig = useMemo(() => {
+  const chartSeriesMeta = useMemo(() => {
     const seriesData = indicator?.series || [];
     const years = seriesData.map((s) => String(s.year));
 
     const memberData = seriesData.map((s) =>
       toNumericPercent(s.member, scaleFactor)
     );
-    const iscoData = seriesData.map((s) =>
-      toNumericPercent(s.isco_median, scaleFactor)
-    );
     const giscoData = seriesData.map((s) =>
       toNumericPercent(s.gisco_median, scaleFactor)
     );
+    const iscoData = seriesData.map((s) =>
+      toNumericPercent(s.isco_median, scaleFactor)
+    );
 
     const memberLegend = text.dashboardLegendMember || "Member";
-    const iscoLegend =
-      aggLabels.iscoLegend || text.dashboardLegendIscoAvg || "ISCO Peer Median";
     const giscoLegend =
       aggLabels.giscoLegend ||
       text.dashboardLegendGiscoAvg ||
       "GISCO Peer Median";
+    const iscoLegend =
+      aggLabels.iscoLegend || text.dashboardLegendIscoAvg || "ISCO Peer Median";
+
     const slugify = (val) =>
       String(val || "")
         .replace(/[^a-zA-Z0-9_-]+/g, "_")
@@ -163,85 +167,81 @@ const IndicatorLineChartCard = ({
         .join("_") || "chart";
 
     return {
+      years,
+      memberData,
+      giscoData,
+      iscoData,
+      memberLegend,
+      giscoLegend,
+      iscoLegend,
+      chartFileName,
+    };
+  }, [
+    indicator,
+    indicatorName,
+    organisationName,
+    peerGroupName,
+    text,
+    aggLabels,
+    scaleFactor,
+  ]);
+
+  const handleDownloadCsv = useCallback(() => {
+    const {
+      years,
+      memberData,
+      giscoData,
+      iscoData,
+      memberLegend,
+      giscoLegend,
+      iscoLegend,
+      chartFileName,
+    } = chartSeriesMeta;
+    const headers = [
+      text.dashboardTableColYear || "Year",
+      memberLegend,
+      giscoLegend,
+      iscoLegend,
+    ];
+    const rows = years.map((yr, idx) => [
+      yr,
+      memberData[idx] ?? "",
+      giscoData[idx] ?? "",
+      iscoData[idx] ?? "",
+    ]);
+    const csvContent = [headers, ...rows]
+      .map((row) => row.map((cell) => JSON.stringify(cell ?? "")).join(","))
+      .join("\n");
+    const blob = new Blob([csvContent], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", `${chartFileName}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }, [chartSeriesMeta, text]);
+
+  const rawConfig = useMemo(() => {
+    const {
+      years,
+      memberData,
+      giscoData,
+      iscoData,
+      memberLegend,
+      giscoLegend,
+      iscoLegend,
+      chartFileName,
+    } = chartSeriesMeta;
+
+    return {
       toolbox: {
         show: !hideToolbox,
         feature: {
           saveAsImage: { show: true, name: chartFileName },
-          dataView: {
-            show: true,
-            readOnly: true,
-            optionToContent: (opt) => {
-              const axisData = opt.xAxis?.[0]?.data || [];
-              const seriesList = opt.series || [];
-              const escapeHtml = (val) =>
-                String(val ?? "")
-                  .replace(/&/g, "&amp;")
-                  .replace(/</g, "&lt;")
-                  .replace(/>/g, "&gt;")
-                  .replace(/"/g, "&quot;");
-              const headerCells = [
-                `<th style="padding:8px 12px;border:1px solid #d9d9d9;background:#fafafa;text-align:left;">${escapeHtml(
-                  text.dashboardTableColYear || "Year"
-                )}</th>`,
-                ...seriesList.map(
-                  (s) =>
-                    `<th style="padding:8px 12px;border:1px solid #d9d9d9;background:#fafafa;text-align:right;">${escapeHtml(
-                      s.name
-                    )}</th>`
-                ),
-              ].join("");
-              const bodyRows = axisData
-                .map((yr, idx) => {
-                  const cells = seriesList
-                    .map((s) => {
-                      const v = s.data?.[idx];
-                      const formatted =
-                        v !== null && typeof v !== "undefined"
-                          ? `${v}%`
-                          : naLabel;
-                      return `<td style="padding:6px 12px;border:1px solid #d9d9d9;text-align:right;">${escapeHtml(
-                        formatted
-                      )}</td>`;
-                    })
-                    .join("");
-                  return `<tr><td style="padding:6px 12px;border:1px solid #d9d9d9;text-align:left;">${escapeHtml(
-                    yr
-                  )}</td>${cells}</tr>`;
-                })
-                .join("");
-              return `<div style="overflow:auto;max-height:100%;"><table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`;
-            },
-          },
-          myDownloadCsv: {
-            show: true,
-            title: "Download CSV",
-            icon: "path://M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z",
-            onclick: () => {
-              const headers = ["Year", memberLegend, iscoLegend, giscoLegend];
-              const rows = years.map((yr, idx) => [
-                yr,
-                memberData[idx] ?? "",
-                iscoData[idx] ?? "",
-                giscoData[idx] ?? "",
-              ]);
-              const csvContent = [headers, ...rows]
-                .map((row) =>
-                  row.map((cell) => JSON.stringify(cell ?? "")).join(",")
-                )
-                .join("\n");
-              const blob = new Blob([csvContent], {
-                type: "text/csv;charset=utf-8;",
-              });
-              const url = URL.createObjectURL(blob);
-              const link = document.createElement("a");
-              link.href = url;
-              link.setAttribute("download", `${chartFileName}.csv`);
-              document.body.appendChild(link);
-              link.click();
-              document.body.removeChild(link);
-              URL.revokeObjectURL(url);
-            },
-          },
         },
       },
       tooltip: {
@@ -256,7 +256,7 @@ const IndicatorLineChartCard = ({
         top: 0,
         left: "center",
         itemGap: 16,
-        data: [memberLegend, iscoLegend, giscoLegend],
+        data: [memberLegend, giscoLegend, iscoLegend],
         textStyle: {
           fontSize: 12,
           color: "#475569",
@@ -300,16 +300,6 @@ const IndicatorLineChartCard = ({
           connectNulls: false,
         },
         {
-          name: iscoLegend,
-          type: "line",
-          data: iscoData,
-          itemStyle: { color: "#0284c7" },
-          lineStyle: { width: 2, type: "dashed", color: "#0284c7" },
-          symbol: "rect",
-          symbolSize: 6,
-          connectNulls: false,
-        },
-        {
           name: giscoLegend,
           type: "line",
           data: giscoData,
@@ -319,22 +309,22 @@ const IndicatorLineChartCard = ({
           symbolSize: 6,
           connectNulls: false,
         },
+        {
+          name: iscoLegend,
+          type: "line",
+          data: iscoData,
+          itemStyle: { color: "#0284c7" },
+          lineStyle: { width: 2, type: "dashed", color: "#0284c7" },
+          symbol: "rect",
+          symbolSize: 6,
+          connectNulls: false,
+        },
       ],
     };
-  }, [
-    indicator,
-    indicatorName,
-    organisationName,
-    peerGroupName,
-    text,
-    aggLabels,
-    naLabel,
-    scaleFactor,
-    hideToolbox,
-  ]);
+  }, [chartSeriesMeta, naLabel, hideToolbox]);
 
   const tableColumns = useMemo(() => {
-    return [
+    const baseColumns = [
       {
         title: text.dashboardTableColYear || "Year",
         dataIndex: "year",
@@ -357,17 +347,6 @@ const IndicatorLineChartCard = ({
       },
       {
         title:
-          aggLabels.iscoCol ||
-          text.dashboardTableColIscoAvg ||
-          "ISCO Peer Median",
-        dataIndex: "isco_median",
-        key: "isco_median",
-        align: "right",
-        className: "col-isco",
-        render: (val) => formatPercent(val, naLabel, scaleFactor),
-      },
-      {
-        title:
           aggLabels.giscoCol ||
           text.dashboardTableColGiscoAvg ||
           "GISCO Peer Median",
@@ -377,8 +356,44 @@ const IndicatorLineChartCard = ({
         className: "col-gisco",
         render: (val) => formatPercent(val, naLabel, scaleFactor),
       },
+      {
+        title:
+          aggLabels.iscoCol ||
+          text.dashboardTableColIscoAvg ||
+          "ISCO Peer Median",
+        dataIndex: "isco_median",
+        key: "isco_median",
+        align: "right",
+        className: "col-isco",
+        render: (val) => formatPercent(val, naLabel, scaleFactor),
+      },
     ];
-  }, [text, aggLabels, naLabel, scaleFactor]);
+
+    if (!hideToolbox) {
+      baseColumns.push({
+        title: (
+          <Tooltip title={text.dashboardDownloadCsv || "Download CSV"}>
+            <Button
+              type="text"
+              size="small"
+              icon={<FaFileCsv />}
+              onClick={handleDownloadCsv}
+              className="download-csv-btn"
+              data-testid="download-csv-btn"
+              aria-label={text.dashboardDownloadCsv || "Download CSV"}
+            />
+          </Tooltip>
+        ),
+        key: "download_csv",
+        align: "right",
+        width: 36,
+        className: "col-action",
+        render: () => null,
+      });
+    }
+
+    return baseColumns;
+  }, [text, aggLabels, naLabel, scaleFactor, hideToolbox, handleDownloadCsv]);
 
   const tableDataSource = useMemo(() => {
     return (indicator?.series || []).map((s) => ({
@@ -489,6 +504,7 @@ IndicatorLineChartCard.propTypes = {
   organisationName: PropTypes.string,
   peerGroupName: PropTypes.string,
   peerAggregation: PropTypes.string,
+  hideToolbox: PropTypes.bool,
 };
 
 IndicatorLineChartCard.defaultProps = {
@@ -496,6 +512,7 @@ IndicatorLineChartCard.defaultProps = {
   organisationName: "",
   peerGroupName: "",
   peerAggregation: "median",
+  hideToolbox: false,
 };
 
 export default IndicatorLineChartCard;

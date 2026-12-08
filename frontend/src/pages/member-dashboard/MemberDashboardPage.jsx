@@ -219,7 +219,9 @@ const MemberDashboardPage = () => {
   }, [dashboardData]);
 
   const availableOrganisations = useMemo(() => {
-    return (optionValues?.organisation || []).filter((o) => o?.active);
+    return (optionValues?.organisationInSameIsco || []).filter(
+      (o) => o?.active
+    );
   }, [optionValues]);
 
   const assignedPeerGroup = dashboardData?.organisation?.peer_group || null;
