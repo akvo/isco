@@ -6,7 +6,7 @@ and peer group benchmark aggregation to deliver time-series comparison curves.
 """
 
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy import extract
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
@@ -30,6 +30,41 @@ DEFAULT_LOREM_IPSUM = (
     "Lorem ipsum dolor sit amet, consectetur adipiscing elit. "
     "Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua."
 )
+
+
+def get_peer_group_mapped_org_ids(
+    session: Session, org_ids: List[int]
+) -> Set[int]:
+    """
+    Returns subset of organisation IDs mapped to at least one peer group.
+    """
+    if not org_ids:
+        return set()
+    rows = (
+        session.query(OrganisationMember.organisation)
+        .join(
+            PeerGroupMemberType,
+            (
+                OrganisationMember.member_type
+                == PeerGroupMemberType.member_type_id
+            ),
+        )
+        .filter(OrganisationMember.organisation.in_(org_ids))
+        .distinct()
+        .all()
+    )
+    return {r[0] for r in rows}
+
+
+def organisation_has_peer_group(
+    session: Session, organisation_id: Optional[int]
+) -> bool:
+    """Checks if an organisation belongs to any configured peer group."""
+    if not organisation_id:
+        return False
+    return organisation_id in get_peer_group_mapped_org_ids(
+        session=session, org_ids=[organisation_id]
+    )
 
 
 class VisualizationService:
@@ -592,13 +627,19 @@ class VisualizationService:
         else:
             peer_groups_dto = []
 
-        # Query all member messages for target organisation
-        all_member_msgs = (
-            session.query(MemberMessage)
-            .filter(MemberMessage.organisation == organisation_id)
-            .order_by(MemberMessage.year.desc())
-            .all()
-        )
+        # Query member messages for target organisation within resolved_years
+        if resolved_years:
+            all_member_msgs = (
+                session.query(MemberMessage)
+                .filter(
+                    MemberMessage.organisation == organisation_id,
+                    MemberMessage.year.in_(resolved_years),
+                )
+                .order_by(MemberMessage.year.desc())
+                .all()
+            )
+        else:
+            all_member_msgs = []
 
         member_messages_dto = (
             [
@@ -616,9 +657,9 @@ class VisualizationService:
 
         # Resolve primary/active member message (latest or requested year)
         member_msg = None
-        if years and len(years) == 1:
+        if len(resolved_years) == 1:
             for m in all_member_msgs:
-                if m.year == years[0]:
+                if m.year == resolved_years[0]:
                     member_msg = m
                     break
         elif all_member_msgs:

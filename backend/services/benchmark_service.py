@@ -114,16 +114,24 @@ class BenchmarkService:
 
     def resolve_years(self, years: Optional[List[int]] = None) -> List[int]:
         """
-        Resolves monitoring years:
-          - If explicitly provided, returns sorted unique years.
-          - Otherwise, dynamically generates years from start_year
-            through end_year (or datetime.now().year if end_year is null).
+        Resolves monitoring years capped at (current_year - 1):
+          - If explicitly provided, returns sorted unique years <= last year.
+          - Otherwise, generates years from start_year through
+            min(end_year, current_year - 1).
         """
+        max_allowed_year = datetime.now().year - 1
         if years:
-            return sorted(list(set(years)))
+            return sorted({y for y in years if y <= max_allowed_year})
 
         start_year = self.config.get("start_year", 2022)
-        end_year = self.config.get("end_year") or datetime.now().year
+        config_end_year = self.config.get("end_year")
+        end_year = (
+            min(config_end_year, max_allowed_year)
+            if config_end_year is not None
+            else max_allowed_year
+        )
+        if start_year > end_year:
+            return []
         return list(range(start_year, end_year + 1))
 
     def should_exclude_current_member(self) -> bool:

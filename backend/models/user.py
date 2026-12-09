@@ -69,6 +69,7 @@ class UserOrgDict(TypedDict):
     last_status_changed_at: Optional[datetime] = None
     last_status_changed_by: Optional[int] = None
     last_status_changed_by_name: Optional[str] = None
+    has_dashboard_access: Optional[bool] = None
 
 
 class UserSimple(TypedDict):

@@ -32,6 +32,10 @@ class OrganisationDict(TypedDict):
     isco: Optional[List[str]] = []
 
 
+class OrganisationIscoDict(OrganisationDict):
+    has_peer_group: Optional[bool] = None
+
+
 class OrganisationResponse(BaseModel):
     current: int
     data: List[OrganisationDict]

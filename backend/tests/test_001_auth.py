@@ -472,3 +472,5 @@ class TestUserAuthentication:
         res = res.json()
         assert res["email"] == "support@akvo.org"
         assert "expired" in res
+        assert "has_dashboard_access" in res
+        assert isinstance(res["has_dashboard_access"], bool)

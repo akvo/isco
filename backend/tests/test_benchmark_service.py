@@ -38,16 +38,37 @@ class TestBenchmarkServiceYearsResolution:
         cfg = {"start_year": 2022, "end_year": None}
         service = BenchmarkService(config=cfg)
         years = service.resolve_years()
-        current_year = datetime.now().year
+        max_allowed_year = datetime.now().year - 1
         assert years[0] == 2022
-        assert years[-1] == current_year
-        assert len(years) == (current_year - 2022 + 1)
+        assert years[-1] == max_allowed_year
+        assert len(years) == (max_allowed_year - 2022 + 1)
 
     def test_bounded_end_year_in_config(self):
         cfg = {"start_year": 2022, "end_year": 2024}
         service = BenchmarkService(config=cfg)
         years = service.resolve_years()
         assert years == [2022, 2023, 2024]
+
+    def test_explicit_years_clamped_to_last_year(self):
+        service = BenchmarkService()
+        current_year = datetime.now().year
+        years = service.resolve_years(
+            [2022, current_year - 1, current_year, current_year + 1]
+        )
+        assert years == [2022, current_year - 1]
+
+    def test_config_end_year_clamped_to_last_year(self):
+        current_year = datetime.now().year
+        cfg = {"start_year": 2022, "end_year": current_year + 2}
+        service = BenchmarkService(config=cfg)
+        years = service.resolve_years()
+        assert years[-1] == current_year - 1
+
+    def test_start_year_after_last_year_returns_empty(self):
+        current_year = datetime.now().year
+        cfg = {"start_year": current_year, "end_year": None}
+        service = BenchmarkService(config=cfg)
+        assert service.resolve_years() == []
 
 
 class TestBenchmarkCalculationLogic:

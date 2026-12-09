@@ -31,6 +31,11 @@ const Header = ({ className = "header", ...props }) => {
       store.update((s) => {
         s.isLoggedIn = false;
         s.user = null;
+        s.optionValues = {
+          ...s.optionValues,
+          organisationInSameIsco: [],
+          organisationInSameIscoLoaded: false,
+        };
       });
       navigate("/login");
     }
@@ -113,7 +118,9 @@ const Header = ({ className = "header", ...props }) => {
                 <>
                   <Link to="/survey">{text.navSurvey}</Link>
                   <Link to="/download">{text.navDownload}</Link>
-                  <Link to="/dashboard">{text.navDashboard}</Link>
+                  {(isAdmin || user?.has_dashboard_access) && (
+                    <Link to="/dashboard">{text.navDashboard}</Link>
+                  )}
                 </>
               )}
               <Link to="/definition">{text.navDefinitions}</Link>

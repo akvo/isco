@@ -1106,29 +1106,42 @@ async def test_individual_dashboard_out_of_range_years(
     app: FastAPI, client: AsyncClient, test_setup: dict
 ):
     """
-    Verifies that requesting years where no member or peer submissions exist
-    gracefully returns None for all metric curves without crashing.
+    Verifies that past years without submissions return None curves, while
+    current/future years are clamped by the <= last_year cutoff.
     """
     token = test_setup["user_a_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
-    res = await client.get(
+    res_past = await client.get(
         app.url_path_for("visualization:individual_dashboard"),
         headers=headers,
-        params=[("years", 2038), ("years", 2039)],
+        params=[("years", 2018), ("years", 2019)],
     )
-    assert res.status_code == 200
-    data = res.json()
-    assert data["years"] == [2038, 2039]
+    assert res_past.status_code == 200
+    data_past = res_past.json()
+    assert data_past["years"] == [2018, 2019]
 
-    for ch in data["challenges"]:
+    for ch in data_past["challenges"]:
         for ind in ch["indicators"]:
             assert len(ind["series"]) == 2
             for pt in ind["series"]:
-                assert pt["year"] in [2038, 2039]
+                assert pt["year"] in [2018, 2019]
                 assert pt["member"] is None
                 assert pt["isco_median"] is None
                 assert pt["gisco_median"] is None
+
+    current_year = datetime.now().year
+    res_future = await client.get(
+        app.url_path_for("visualization:individual_dashboard"),
+        headers=headers,
+        params=[("years", current_year), ("years", 2038), ("years", 2039)],
+    )
+    assert res_future.status_code == 200
+    data_future = res_future.json()
+    assert data_future["years"] == []
+    for ch in data_future["challenges"]:
+        for ind in ch["indicators"]:
+            assert ind["series"] == []
 
 
 async def test_individual_dashboard_all_twelve_indicators_present(
@@ -2288,3 +2301,147 @@ def test_individual_dashboard_year_index_remaps_comments():
     )
     assert cleared_pt_2022["member"] == 0.55
     assert cleared_pt_2022["comments"] is None
+
+
+async def test_peer_group_dashboard_access_gating_endpoints(
+    app: FastAPI, client: AsyncClient, test_setup: dict, session: Session
+):
+    """
+    TASK-01 (#721):
+    - /user/me returns has_dashboard_access True for sec_admin & mapped member,
+      and False for unmapped member.
+    - /organisation/isco attaches has_peer_group via batched lookup.
+    - /visualization/individual-dashboard returns 403 for unmapped member even
+      with ?peer_group_id=, while sec_admin keeps 200 override access.
+    """
+    org_c_id = test_setup["org_c"].id
+    mapped_pg_id = test_setup["peer_group"].id
+
+    user_c = User(
+        name="User Gamma Unmapped",
+        email="user_c_gating@akvo.org",
+        phone_number="55555",
+        password="hashed_pw",
+        role=UserRole.member_user,
+        approved=True,
+        organisation=org_c_id,
+    )
+    user_c.email_verified = datetime.utcnow()
+    session.add(user_c)
+    session.commit()
+    session.refresh(user_c)
+
+    try:
+        user_c_token = create_access_token(
+            data={"email": user_c.email}
+        )["token"]
+        admin_headers = {
+            "Authorization": f"Bearer {test_setup['sec_admin_token']}"
+        }
+        mapped_headers = {
+            "Authorization": f"Bearer {test_setup['user_a_token']}"
+        }
+        unmapped_headers = {"Authorization": f"Bearer {user_c_token}"}
+
+        res_me_admin = await client.get("/user/me", headers=admin_headers)
+        assert res_me_admin.status_code == 200
+        assert res_me_admin.json()["has_dashboard_access"] is True
+
+        res_me_mapped = await client.get("/user/me", headers=mapped_headers)
+        assert res_me_mapped.status_code == 200
+        assert res_me_mapped.json()["has_dashboard_access"] is True
+
+        res_me_unmapped = await client.get(
+            "/user/me", headers=unmapped_headers
+        )
+        assert res_me_unmapped.status_code == 200
+        assert res_me_unmapped.json()["has_dashboard_access"] is False
+
+        res_isco = await client.get(
+            "/organisation/isco", headers=admin_headers
+        )
+        assert res_isco.status_code == 200
+        by_id = {o["id"]: o for o in res_isco.json()}
+        assert by_id[test_setup["org_a"].id]["has_peer_group"] is True
+        assert by_id[test_setup["org_b"].id]["has_peer_group"] is True
+        assert by_id[org_c_id]["has_peer_group"] is False
+
+        res_unmapped_plain = await client.get(
+            "/visualization/individual-dashboard",
+            headers=unmapped_headers,
+        )
+        assert res_unmapped_plain.status_code == 403
+
+        res_unmapped_bypass = await client.get(
+            "/visualization/individual-dashboard"
+            f"?peer_group_id={mapped_pg_id}",
+            headers=unmapped_headers,
+        )
+        assert res_unmapped_bypass.status_code == 403
+
+        res_admin_override = await client.get(
+            "/visualization/individual-dashboard"
+            f"?organisation_id={org_c_id}&peer_group_id={mapped_pg_id}",
+            headers=admin_headers,
+        )
+        assert res_admin_override.status_code == 200
+    finally:
+        session.delete(user_c)
+        session.commit()
+
+
+async def test_individual_dashboard_excludes_current_year_data_and_messages(
+    app: FastAPI, client: AsyncClient, test_setup: dict, session: Session
+):
+    """
+    TASK-02 (#721): Enforces max year = current_year - 1 uniformly across
+    member_user and secretariat_admin, including MemberMessage queries and
+    explicit ?years=<current_year> params.
+    """
+    from models.member_message import MemberMessage
+
+    org_a_id = test_setup["org_a"].id
+    current_year = datetime.now().year
+    msg_current = MemberMessage(
+        organisation=org_a_id,
+        year=current_year,
+        message="Unpublished current-year feedback",
+    )
+    session.add(msg_current)
+    session.commit()
+
+    try:
+        member_headers = {
+            "Authorization": f"Bearer {test_setup['user_a_token']}"
+        }
+        admin_headers = {
+            "Authorization": f"Bearer {test_setup['sec_admin_token']}"
+        }
+
+        for hdrs in (member_headers, admin_headers):
+            res_def = await client.get(
+                "/visualization/individual-dashboard", headers=hdrs
+            )
+            assert res_def.status_code == 200
+            d_def = res_def.json()
+            assert max(d_def["years"]) <= current_year - 1
+            assert current_year not in d_def["years"]
+            assert all(
+                m["year"] <= current_year - 1
+                for m in (d_def.get("member_messages") or [])
+            )
+            if d_def.get("member_message"):
+                assert d_def["member_message"]["year"] <= current_year - 1
+
+            res_explicit = await client.get(
+                f"/visualization/individual-dashboard?years={current_year}",
+                headers=hdrs,
+            )
+            assert res_explicit.status_code == 200
+            d_exp = res_explicit.json()
+            assert d_exp["years"] == []
+            assert d_exp["member_message"] is None
+            assert d_exp["member_messages"] is None
+    finally:
+        session.delete(msg_current)
+        session.commit()

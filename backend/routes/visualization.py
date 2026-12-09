@@ -26,6 +26,7 @@ from util.feedback_template import (
 from services.visualization_service import (
     VisualizationService,
     get_visualization_service,
+    organisation_has_peer_group,
 )
 
 security = HTTPBearer()
@@ -188,6 +189,19 @@ def get_individual_dashboard(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="User is not associated with an organisation",
+        )
+
+    if (
+        user.role != UserRole.secretariat_admin
+        and not organisation_has_peer_group(
+            session=session, organisation_id=target_org_id
+        )
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Your organisation is not assigned to an eligible peer group"
+            ),
         )
 
     target_peer_group_id = (

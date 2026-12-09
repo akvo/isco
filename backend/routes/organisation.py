@@ -7,10 +7,15 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 import db.crud_organisation as crud
 from db.connection import get_session
-from models.organisation import OrganisationBase, OrganisationDict
+from models.organisation import (
+    OrganisationBase,
+    OrganisationDict,
+    OrganisationIscoDict,
+)
 from models.organisation import OrganisationPayload, Organisation
 from models.organisation import OrganisationResponse
 from middleware import verify_super_admin, organisations_in_same_isco
+from services.visualization_service import get_peer_group_mapped_org_ids
 
 security = HTTPBearer()
 organisation_route = APIRouter()
@@ -88,7 +93,7 @@ def get_paginated(
 
 @organisation_route.get(
     "/organisation/isco",
-    response_model=List[OrganisationDict],
+    response_model=List[OrganisationIscoDict],
     summary="get organisations in same isco",
     name="organisation:get_organisation_in_same_isco",
     tags=["Organisation"],
@@ -107,7 +112,13 @@ def get_organisation_in_same_isco(
     organisation = (
         session.query(Organisation).filter(Organisation.id.in_(org_ids)).all()
     )
-    return [o.serialize for o in organisation]
+    mapped_org_ids = get_peer_group_mapped_org_ids(
+        session=session, org_ids=[o.id for o in organisation]
+    )
+    return [
+        {**o.serialize, "has_peer_group": o.id in mapped_org_ids}
+        for o in organisation
+    ]
 
 
 @organisation_route.get(

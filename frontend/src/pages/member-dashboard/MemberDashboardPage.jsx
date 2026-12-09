@@ -96,13 +96,53 @@ const MemberDashboardPage = () => {
     });
   }, []);
 
-  // Sync selectedOrgId when user profile loads if not set
+  const isOrgListLoaded = Boolean(
+    optionValues?.organisationInSameIscoLoaded ||
+      (optionValues?.organisationInSameIsco &&
+        optionValues.organisationInSameIsco.length > 0)
+  );
+
+  const availableOrganisations = useMemo(() => {
+    return (optionValues?.organisationInSameIsco || []).filter(
+      (o) => o?.active && o?.has_peer_group !== false
+    );
+  }, [optionValues]);
+
+  // Sync selectedOrgId when user profile or eligible org list loads
   useEffect(() => {
-    const cleanId = getCleanOrgId(user?.organisation);
-    if (cleanId && !selectedOrgId) {
-      setSelectedOrgId(cleanId);
+    if (!isAdmin) {
+      const cleanId = getCleanOrgId(user?.organisation);
+      if (cleanId && !selectedOrgId) {
+        setSelectedOrgId(cleanId);
+      }
+      return;
     }
-  }, [user?.organisation, selectedOrgId]);
+    if (!isOrgListLoaded) {
+      return;
+    }
+    if (availableOrganisations.length === 0) {
+      if (selectedOrgId !== null) {
+        setSelectedOrgId(null);
+      }
+      return;
+    }
+    const hasSelected = availableOrganisations.some(
+      (o) => Number(o.id) === Number(selectedOrgId)
+    );
+    if (!hasSelected) {
+      const ownOrgId = getCleanOrgId(user?.organisation);
+      const ownOrgValid = availableOrganisations.some(
+        (o) => Number(o.id) === ownOrgId
+      );
+      setSelectedOrgId(ownOrgValid ? ownOrgId : availableOrganisations[0].id);
+    }
+  }, [
+    isAdmin,
+    isOrgListLoaded,
+    availableOrganisations,
+    user?.organisation,
+    selectedOrgId,
+  ]);
 
   const fetchDashboard = useCallback(
     async (orgId, peerGroupId) => {
@@ -149,6 +189,24 @@ const MemberDashboardPage = () => {
   );
 
   useEffect(() => {
+    if (isAdmin) {
+      if (!isOrgListLoaded) {
+        return;
+      }
+      if (availableOrganisations.length === 0) {
+        setDashboardData(null);
+        setError(null);
+        setLoading(false);
+        return;
+      }
+      const isSelectedValid = availableOrganisations.some(
+        (o) => Number(o.id) === Number(selectedOrgId)
+      );
+      if (!selectedOrgId || !isSelectedValid) {
+        return;
+      }
+    }
+
     fetchDashboard(selectedOrgId, selectedPeerGroupId);
 
     return () => {
@@ -156,7 +214,14 @@ const MemberDashboardPage = () => {
         abortControllerRef.current.abort();
       }
     };
-  }, [fetchDashboard, selectedOrgId, selectedPeerGroupId]);
+  }, [
+    isAdmin,
+    isOrgListLoaded,
+    availableOrganisations,
+    fetchDashboard,
+    selectedOrgId,
+    selectedPeerGroupId,
+  ]);
 
   const handleOrganisationChange = (newOrgId) => {
     setSelectedOrgId(newOrgId);
@@ -173,7 +238,7 @@ const MemberDashboardPage = () => {
     if (dashboardData?.years && dashboardData.years.length > 0) {
       return Math.max(...dashboardData.years);
     }
-    return new Date().getFullYear();
+    return new Date().getFullYear() - 1;
   }, [dashboardData]);
 
   const handleDownloadTemplate = async () => {
@@ -218,11 +283,7 @@ const MemberDashboardPage = () => {
     return `${sorted[0]} - ${sorted[sorted.length - 1]}`;
   }, [dashboardData]);
 
-  const availableOrganisations = useMemo(() => {
-    return (optionValues?.organisationInSameIsco || []).filter(
-      (o) => o?.active
-    );
-  }, [optionValues]);
+  // availableOrganisations and isOrgListLoaded declared above for admin sync
 
   const displayedOrgName = useMemo(() => {
     const targetId = isAdmin
