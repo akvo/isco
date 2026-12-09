@@ -1986,32 +1986,44 @@ def test_extract_member_comments_and_dashboard_series_aggregation(
 
     qid_840 = service.resolver.resolve_question_id(840)
     qid_841 = service.resolver.resolve_question_id(841)
-    for qid in (qid_840, qid_841):
-        if not session.query(Question).filter(Question.id == qid).first():
-            session.add(
-                Question(
-                    id=qid,
-                    name=f"Q{qid}",
-                    form=7,
-                    question_group=qg.id,
-                    translations=[],
-                    mandatory=False,
-                    datapoint_name=False,
-                    variable_name=f"ID{qid}",
-                    type=QuestionType.number,
-                    personal_data=False,
-                    rule={},
-                    tooltip=None,
-                    cascade=None,
-                    tooltip_translations=[],
-                    repeating_objects=[],
-                    order=qid,
-                    core_mandatory=False,
-                    deactivate=False,
-                    autofield={},
-                )
+    q_meta = {
+        qid_840: (
+            "<b>Direct</b> farm coordinates",
+            [{"language": "de", "name": "<b>Direkte</b> Koordinaten"}],
+        ),
+        qid_841: (
+            "Farm polygon share",
+            [{"language": "de", "name": "Anteil mit Polygonen"}],
+        ),
+    }
+    created_q_meta = {}
+    for qid, (q_name, q_trans) in q_meta.items():
+        existing_q = session.query(Question).filter(Question.id == qid).first()
+        if not existing_q:
+            existing_q = Question(
+                id=qid,
+                name=q_name,
+                form=7,
+                question_group=qg.id,
+                translations=q_trans,
+                mandatory=False,
+                datapoint_name=False,
+                variable_name=f"ID{qid}",
+                type=QuestionType.number,
+                personal_data=False,
+                rule={},
+                tooltip=None,
+                cascade=None,
+                tooltip_translations=[],
+                repeating_objects=[],
+                order=qid,
+                core_mandatory=False,
+                deactivate=False,
+                autofield={},
             )
+            session.add(existing_q)
             session.commit()
+        created_q_meta[qid] = existing_q
 
     sub_2022 = datetime(2022, 6, 15, 12, 0, 0)
     sub_2023 = datetime(2023, 6, 15, 12, 0, 0)
@@ -2064,6 +2076,14 @@ def test_extract_member_comments_and_dashboard_series_aggregation(
             ),
             Answer(
                 data=data_2022.id,
+                question=qid_840,
+                created=sub_2022,
+                value=2.0,
+                repeat_index=2,
+                comment="Updated GPS boundary notes",
+            ),
+            Answer(
+                data=data_2022.id,
                 question=qid_841,
                 created=sub_2022,
                 value=20.0,
@@ -2101,10 +2121,38 @@ def test_extract_member_comments_and_dashboard_series_aggregation(
     pt_2022 = next(s for s in traceable_ind["series"] if s["year"] == 2022)
     pt_2023 = next(s for s in traceable_ind["series"] if s["year"] == 2023)
 
+    expected_840_name = VisualizationService._strip_html(
+        created_q_meta[qid_840].name
+    )
+    expected_841_name = VisualizationService._strip_html(
+        created_q_meta[qid_841].name
+    )
+    expected_840_trans = VisualizationService._sanitize_question_translations(
+        created_q_meta[qid_840].translations
+    )
+    expected_841_trans = VisualizationService._sanitize_question_translations(
+        created_q_meta[qid_841].translations
+    )
+
     assert pt_2022["comments"] == [
-        "Verified farm list",
-        "Includes cooperative polygons",
+        {
+            "question_id": qid_840,
+            "comments": ["Verified farm list", "Updated GPS boundary notes"],
+        },
+        {
+            "question_id": qid_841,
+            "comments": ["Includes cooperative polygons"],
+        },
     ]
+    assert res["question_metadata"][str(qid_840)] == {
+        "name": expected_840_name,
+        "translations": expected_840_trans,
+    }
+    assert res["question_metadata"][str(qid_841)] == {
+        "name": expected_841_name,
+        "translations": expected_841_trans,
+    }
+    assert "<b>" not in res["question_metadata"][str(qid_840)]["name"]
     assert pt_2023["comments"] is None
 
 
@@ -2141,7 +2189,16 @@ def test_individual_dashboard_year_index_remaps_comments():
     service.extract_member_comments = MagicMock(
         return_value={
             2022: {},
-            2023: {qid_950: ["2022 benchmark study verified"]},
+            2023: {
+                qid_950: {
+                    "question_id": qid_950,
+                    "question_name": "Households with LI gap measured",
+                    "translations": [
+                        {"language": "de", "name": "Haushalte mit LI-Lücke"}
+                    ],
+                    "comments": ["2022 benchmark study verified"],
+                }
+            },
         }
     )
     service.benchmark_service.get_peer_group_benchmarks = MagicMock(
@@ -2171,5 +2228,18 @@ def test_individual_dashboard_year_index_remaps_comments():
     assert target_ind is not None
     pt_2022 = next(s for s in target_ind["series"] if s["year"] == 2022)
     pt_2023 = next(s for s in target_ind["series"] if s["year"] == 2023)
-    assert pt_2022["comments"] == ["2022 benchmark study verified"]
+    assert pt_2022["comments"] == [
+        {
+            "question_id": qid_950,
+            "comments": ["2022 benchmark study verified"],
+        }
+    ]
+    assert res["question_metadata"] == {
+        str(qid_950): {
+            "name": "Households with LI gap measured",
+            "translations": [
+                {"language": "de", "name": "Haushalte mit LI-Lücke"}
+            ],
+        }
+    }
     assert pt_2023["comments"] is None

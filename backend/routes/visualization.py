@@ -12,7 +12,7 @@ from fastapi import (
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBasicCredentials as credentials
 from fastapi.security import HTTPBearer
-from typing import List, Optional
+from typing import Dict, List, Optional
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from db.connection import get_session
@@ -44,12 +44,27 @@ class PeerGroupSummary(BaseModel):
         orm_mode = True
 
 
+class QuestionCommentTranslationDTO(BaseModel):
+    language: str
+    name: str
+
+
+class QuestionMetadataDTO(BaseModel):
+    name: str
+    translations: Optional[List[QuestionCommentTranslationDTO]] = None
+
+
+class QuestionCommentDTO(BaseModel):
+    question_id: int
+    comments: List[str]
+
+
 class IndicatorSeriesPoint(BaseModel):
     year: int
     member: Optional[float] = None
     isco_median: Optional[float] = None
     gisco_median: Optional[float] = None
-    comments: Optional[List[str]] = None
+    comments: Optional[List[QuestionCommentDTO]] = None
 
 
 class IndicatorDTO(BaseModel):
@@ -97,6 +112,7 @@ class IndividualDashboardResponse(BaseModel):
     peer_groups: Optional[List[PeerGroupSummary]] = None
     enable_peer_group_filter: bool = True
     peer_aggregation: str = "median"
+    question_metadata: Optional[Dict[str, QuestionMetadataDTO]] = None
     member_message: Optional[MemberMessageDTO] = None
     member_messages: Optional[List[MemberMessageDTO]] = None
 

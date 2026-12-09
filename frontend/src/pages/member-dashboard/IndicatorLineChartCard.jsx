@@ -66,11 +66,43 @@ export const escapeHtml = (val) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
+const resolveQuestionCommentLabel = (
+  group,
+  activeLang = "en",
+  questionMetadata = null
+) => {
+  if (!group || typeof group !== "object") {
+    return "";
+  }
+  const qKey =
+    group.question_id !== null && typeof group.question_id !== "undefined"
+      ? String(group.question_id)
+      : null;
+  const meta =
+    qKey && questionMetadata && typeof questionMetadata === "object"
+      ? questionMetadata[qKey]
+      : null;
+  const translations = meta?.translations ?? group.translations;
+  const fallbackName = meta?.name ?? group.question_name ?? "";
+  const langLower = String(activeLang || "en").toLowerCase();
+  if (Array.isArray(translations)) {
+    const matched = translations.find(
+      (t) => t?.language?.toLowerCase() === langLower && t?.name
+    );
+    if (matched?.name) {
+      return String(matched.name).trim();
+    }
+  }
+  return String(fallbackName).trim();
+};
+
 export const formatChartTooltip = (
   params,
   seriesData = [],
   naLabel = "N/A",
-  commentsLabel = "Comments"
+  commentsLabel = "Comments",
+  activeLang = "en",
+  questionMetadata = null
 ) => {
   if (!Array.isArray(params) || params.length === 0) {
     return "";
@@ -92,18 +124,57 @@ export const formatChartTooltip = (
   const dataIndex = first?.dataIndex;
   const rawComments =
     typeof dataIndex === "number" ? seriesData?.[dataIndex]?.comments : null;
-  const comments = Array.isArray(rawComments)
-    ? rawComments
-        .map((c) => (typeof c === "string" ? c.trim() : ""))
-        .filter(Boolean)
-    : [];
+
+  const commentGroups = [];
+  if (Array.isArray(rawComments)) {
+    const legacyStrings = [];
+    rawComments.forEach((entry) => {
+      if (typeof entry === "string") {
+        const trimmed = entry.trim();
+        if (trimmed) {
+          legacyStrings.push(trimmed);
+        }
+      } else if (entry && typeof entry === "object") {
+        const cleanComments = Array.isArray(entry.comments)
+          ? entry.comments
+              .map((c) => (typeof c === "string" ? c.trim() : ""))
+              .filter(Boolean)
+          : [];
+        if (cleanComments.length > 0) {
+          commentGroups.push({
+            label: resolveQuestionCommentLabel(
+              entry,
+              activeLang,
+              questionMetadata
+            ),
+            comments: cleanComments,
+          });
+        }
+      }
+    });
+    if (legacyStrings.length > 0) {
+      commentGroups.push({ label: "", comments: legacyStrings });
+    }
+  }
 
   let commentsHtml = "";
-  if (comments.length > 0) {
-    const itemsHtml = comments
-      .map((c) => `<div style="margin-top:2px;">&bull; ${escapeHtml(c)}</div>`)
+  if (commentGroups.length > 0) {
+    const itemsHtml = commentGroups
+      .map((group) => {
+        const bullets = group.comments
+          .map(
+            (c) => `<div style="margin-top:2px;">&bull; ${escapeHtml(c)}</div>`
+          )
+          .join("");
+        const labelHtml = group.label
+          ? `<div style="font-size:11px;font-weight:600;color:#334155;margin-top:4px;">${escapeHtml(
+              group.label
+            )}</div>`
+          : "";
+        return `${labelHtml}${bullets}`;
+      })
       .join("");
-    commentsHtml = `<div style="max-width:280px;white-space:normal;word-break:break-word;margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;font-size:12px;color:#475569;"><div style="font-weight:600;color:#1e293b;margin-bottom:2px;">${escapeHtml(
+    commentsHtml = `<div style="max-width:340px;white-space:normal;word-break:break-word;margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;font-size:12px;color:#475569;"><div style="font-weight:600;color:#1e293b;margin-bottom:2px;">${escapeHtml(
       commentsLabel
     )}</div>${itemsHtml}</div>`;
   }
@@ -116,6 +187,7 @@ const IndicatorLineChartCard = ({
   organisationName = "",
   peerGroupName,
   peerAggregation = "median",
+  questionMetadata = null,
   hideToolbox = false,
 }) => {
   const { language } = store.useState((s) => s);
@@ -301,7 +373,9 @@ const IndicatorLineChartCard = ({
             params,
             indicator?.series || [],
             naLabel,
-            text.dashboardTooltipComments || "Comments"
+            text.dashboardTooltipComments || "Comments",
+            activeLang,
+            questionMetadata
           ),
       },
       legend: {
@@ -374,7 +448,15 @@ const IndicatorLineChartCard = ({
         },
       ],
     };
-  }, [chartSeriesMeta, indicator, naLabel, hideToolbox, text]);
+  }, [
+    chartSeriesMeta,
+    indicator,
+    naLabel,
+    hideToolbox,
+    text,
+    activeLang,
+    questionMetadata,
+  ]);
 
   const tableColumns = useMemo(() => {
     const baseColumns = [
@@ -551,13 +633,39 @@ IndicatorLineChartCard.propTypes = {
         member: PropTypes.number,
         isco_median: PropTypes.number,
         gisco_median: PropTypes.number,
-        comments: PropTypes.arrayOf(PropTypes.string),
+        comments: PropTypes.arrayOf(
+          PropTypes.oneOfType([
+            PropTypes.string,
+            PropTypes.shape({
+              question_id: PropTypes.number,
+              question_name: PropTypes.string,
+              translations: PropTypes.arrayOf(
+                PropTypes.shape({
+                  language: PropTypes.string,
+                  name: PropTypes.string,
+                })
+              ),
+              comments: PropTypes.arrayOf(PropTypes.string),
+            }),
+          ])
+        ),
       })
     ),
   }),
   organisationName: PropTypes.string,
   peerGroupName: PropTypes.string,
   peerAggregation: PropTypes.string,
+  questionMetadata: PropTypes.objectOf(
+    PropTypes.shape({
+      name: PropTypes.string,
+      translations: PropTypes.arrayOf(
+        PropTypes.shape({
+          language: PropTypes.string,
+          name: PropTypes.string,
+        })
+      ),
+    })
+  ),
   hideToolbox: PropTypes.bool,
 };
 
@@ -566,6 +674,7 @@ IndicatorLineChartCard.defaultProps = {
   organisationName: "",
   peerGroupName: "",
   peerAggregation: "median",
+  questionMetadata: null,
   hideToolbox: false,
 };
 

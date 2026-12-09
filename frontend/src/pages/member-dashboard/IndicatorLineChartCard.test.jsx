@@ -408,7 +408,18 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     expect(rawConfig.series[0].connectNulls).toBe(false);
   });
 
-  test("formats chart hover tooltip with all distinct escaped comments and omits section when empty", () => {
+  test("formats chart hover tooltip with normalized questionMetadata lookup, i18n label, XSS escaping, and omits section when empty", () => {
+    const questionMetadata = {
+      840: {
+        name: "Direct farm <script>coordinates</script>",
+        translations: [{ language: "de", name: "Direkte Farm-Koordinaten" }],
+      },
+      841: {
+        name: "Farm polygon share",
+        translations: [{ language: "de", name: "Anteil mit Polygonen" }],
+      },
+    };
+
     const seriesWithComments = [
       {
         year: 2022,
@@ -416,8 +427,17 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
         gisco_median: 0.37,
         isco_median: 0.364,
         comments: [
-          "Verified cooperative list",
-          'Includes <script>alert("xss")</script> notes',
+          {
+            question_id: 840,
+            comments: [
+              "Verified cooperative list",
+              'Includes <script>alert("xss")</script> notes',
+            ],
+          },
+          {
+            question_id: 841,
+            comments: ["Audited against EUDR requirements"],
+          },
         ],
       },
       {
@@ -450,17 +470,36 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
       params2022,
       seriesWithComments,
       "N/A",
-      "Comments"
+      "Comments",
+      "en",
+      questionMetadata
     );
     expect(htmlWithComments).toContain("2022");
     expect(htmlWithComments).toContain("34.2%");
     expect(htmlWithComments).toContain("N/A");
     expect(htmlWithComments).toContain("Comments");
+    expect(htmlWithComments).toContain(
+      "Direct farm &lt;script&gt;coordinates&lt;/script&gt;"
+    );
+    expect(htmlWithComments).toContain("Farm polygon share");
     expect(htmlWithComments).toContain("Verified cooperative list");
     expect(htmlWithComments).toContain(
       "Includes &lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt; notes"
     );
+    expect(htmlWithComments).toContain("Audited against EUDR requirements");
     expect(htmlWithComments).not.toContain("<script>");
+
+    const htmlGerman = formatChartTooltip(
+      params2022,
+      seriesWithComments,
+      "k.A.",
+      "Kommentare",
+      "de",
+      questionMetadata
+    );
+    expect(htmlGerman).toContain("Kommentare");
+    expect(htmlGerman).toContain("Direkte Farm-Koordinaten");
+    expect(htmlGerman).toContain("Anteil mit Polygonen");
 
     const params2023 = [
       {
@@ -475,7 +514,9 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
       params2023,
       seriesWithComments,
       "N/A",
-      "Comments"
+      "Comments",
+      "en",
+      questionMetadata
     );
     expect(htmlWithoutComments).toContain("50%");
     expect(htmlWithoutComments).not.toContain("Comments");

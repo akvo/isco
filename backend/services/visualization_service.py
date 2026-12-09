@@ -17,6 +17,7 @@ from models.peer_group import PeerGroup, PeerGroupMemberType
 from models.member_message import MemberMessage
 from models.data import Data
 from models.answer import Answer
+from models.question import Question
 from services.benchmark_service import (
     BenchmarkService,
     extract_year_index,
@@ -201,22 +202,50 @@ class VisualizationService:
 
         return year_answers
 
+    @staticmethod
+    def _strip_html(text: Optional[str]) -> str:
+        """Strips inline HTML tags and normalizes whitespace."""
+        if not text:
+            return ""
+        no_tags = re.sub(r"<[^>]+>", "", str(text))
+        return " ".join(no_tags.split())
+
+    @classmethod
+    def _sanitize_question_translations(
+        cls, translations: Optional[List[dict]]
+    ) -> Optional[List[Dict[str, str]]]:
+        """Extracts cleaned language/name pairs from question translations."""
+        if not isinstance(translations, list):
+            return None
+        cleaned: List[Dict[str, str]] = []
+        for item in translations:
+            if not isinstance(item, dict):
+                continue
+            lang = str(item.get("language") or "").strip()
+            name = cls._strip_html(item.get("name"))
+            if lang and name:
+                cleaned.append({"language": lang, "name": name})
+        return cleaned if cleaned else None
+
     def extract_member_comments(
         self,
         session: Session,
         organisation_id: int,
         years: List[int],
-    ) -> Dict[int, Dict[int, List[str]]]:
+    ) -> Dict[int, Dict[int, Dict[str, Any]]]:
         """
         Extracts non-empty survey question comments for organisation across
-        target years, deduplicated per (year, question_id) in display order.
+        target years, grouped per (year, question_id) with question metadata
+        and deduplicated comments in display order.
         """
         selected_data_ids, data_to_year = self._extract_latest_submission_ids(
             session=session,
             organisation_id=organisation_id,
             years=years,
         )
-        year_comments: Dict[int, Dict[int, List[str]]] = {y: {} for y in years}
+        year_comments: Dict[int, Dict[int, Dict[str, Any]]] = {
+            y: {} for y in years
+        }
 
         if not selected_data_ids:
             return year_comments
@@ -227,7 +256,10 @@ class VisualizationService:
                 Answer.question,
                 Answer.comment,
                 Answer.repeat_index,
+                Question.name.label("question_name"),
+                Question.translations.label("question_translations"),
             )
+            .outerjoin(Question, Question.id == Answer.question)
             .filter(
                 Answer.data.in_(selected_data_ids),
                 Answer.comment.isnot(None),
@@ -244,9 +276,22 @@ class VisualizationService:
                 continue
             y = data_to_year[c_row.data]
             qid = c_row.question
-            existing = year_comments[y].setdefault(qid, [])
-            if cleaned not in existing:
-                existing.append(cleaned)
+            entry = year_comments[y].get(qid)
+            if entry is None:
+                raw_qname = getattr(c_row, "question_name", None)
+                qname = self._strip_html(raw_qname) or f"Question {qid}"
+                raw_trans = getattr(c_row, "question_translations", None)
+                entry = {
+                    "question_id": qid,
+                    "question_name": qname,
+                    "translations": self._sanitize_question_translations(
+                        raw_trans
+                    ),
+                    "comments": [],
+                }
+                year_comments[y][qid] = entry
+            if cleaned not in entry["comments"]:
+                entry["comments"].append(cleaned)
 
         return year_comments
 
@@ -262,16 +307,65 @@ class VisualizationService:
     @staticmethod
     def _collect_indicator_comments(
         question_ids: List[int],
-        comments_for_year: Dict[int, List[str]],
-    ) -> Optional[List[str]]:
-        """Aggregates distinct comments across indicator questions."""
-        collected: List[str] = []
-        seen = set()
+        comments_for_year: Dict[int, Any],
+        question_metadata: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> Optional[List[Dict[str, Any]]]:
+        """
+        Aggregates compact comments across indicator questions and populates
+        a shared question_metadata map keyed by string question_id.
+        """
+        collected: List[Dict[str, Any]] = []
         for qid in question_ids:
-            for comment in comments_for_year.get(qid, []):
-                if comment not in seen:
-                    seen.add(comment)
-                    collected.append(comment)
+            raw_entry = comments_for_year.get(qid)
+            if not raw_entry:
+                continue
+            if isinstance(raw_entry, dict):
+                q_comments = [
+                    str(c).strip()
+                    for c in (raw_entry.get("comments") or [])
+                    if str(c).strip()
+                ]
+                if not q_comments:
+                    continue
+                qid_val = raw_entry.get("question_id", qid)
+                q_key = str(qid_val)
+                if (
+                    question_metadata is not None
+                    and q_key not in question_metadata
+                ):
+                    question_metadata[q_key] = {
+                        "name": (
+                            raw_entry.get("question_name")
+                            or f"Question {qid_val}"
+                        ),
+                        "translations": raw_entry.get("translations"),
+                    }
+                collected.append(
+                    {
+                        "question_id": qid_val,
+                        "comments": list(dict.fromkeys(q_comments)),
+                    }
+                )
+            elif isinstance(raw_entry, list):
+                q_comments = [
+                    str(c).strip() for c in raw_entry if str(c).strip()
+                ]
+                if q_comments:
+                    q_key = str(qid)
+                    if (
+                        question_metadata is not None
+                        and q_key not in question_metadata
+                    ):
+                        question_metadata[q_key] = {
+                            "name": f"Question {qid}",
+                            "translations": None,
+                        }
+                    collected.append(
+                        {
+                            "question_id": qid,
+                            "comments": list(dict.fromkeys(q_comments)),
+                        }
+                    )
         return collected if collected else None
 
     def get_individual_dashboard(
@@ -351,6 +445,7 @@ class VisualizationService:
 
         # 3. Assemble challenges and indicators
         challenges_dto = []
+        question_metadata: Dict[str, Dict[str, Any]] = {}
         for ch in self.config.get("challenges", []):
             ch_dto = {
                 "id": ch["id"],
@@ -376,7 +471,7 @@ class VisualizationService:
                 if resolved_year_qid:
                     member_values_by_year: Dict[int, Optional[float]] = {}
                     member_comments_by_year: Dict[
-                        int, Optional[List[str]]
+                        int, Optional[List[Dict[str, Any]]]
                     ] = {}
                     for sub_y in sorted(resolved_years):
                         answers_for_year = year_answers.get(sub_y, {})
@@ -395,7 +490,9 @@ class VisualizationService:
                                 target_year = sub_y
                             member_values_by_year[target_year] = calc_val
                             ind_comments = self._collect_indicator_comments(
-                                resolved_qids, year_comments.get(sub_y, {})
+                                resolved_qids,
+                                year_comments.get(sub_y, {}),
+                                question_metadata,
                             )
                             if ind_comments:
                                 member_comments_by_year[target_year] = (
@@ -435,6 +532,7 @@ class VisualizationService:
                                 "comments": self._collect_indicator_comments(
                                     resolved_qids,
                                     year_comments.get(y, {}),
+                                    question_metadata,
                                 ),
                             }
                         )
@@ -537,6 +635,7 @@ class VisualizationService:
             "peer_aggregation": (
                 self.benchmark_service.resolve_aggregation_strategy()
             ),
+            "question_metadata": question_metadata or None,
             "member_message": member_message_dto,
             "member_messages": member_messages_dto,
         }

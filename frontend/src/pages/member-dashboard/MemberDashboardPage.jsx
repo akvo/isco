@@ -581,6 +581,9 @@ const MemberDashboardPage = () => {
                                     activeBenchmarkPeerGroup
                                   )}
                                   peerAggregation={activePeerAggregation}
+                                  questionMetadata={
+                                    dashboardData?.question_metadata
+                                  }
                                   hideToolbox={isPrinting}
                                 />
                               </Col>
