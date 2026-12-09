@@ -5,6 +5,7 @@ Coordinates member survey answer extraction, AST formula evaluation,
 and peer group benchmark aggregation to deliver time-series comparison curves.
 """
 
+import re
 from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import extract
 from sqlalchemy.orm import Session
@@ -16,6 +17,7 @@ from models.peer_group import PeerGroup, PeerGroupMemberType
 from models.member_message import MemberMessage
 from models.data import Data
 from models.answer import Answer
+from models.question import Question
 from services.benchmark_service import (
     BenchmarkService,
     extract_year_index,
@@ -79,10 +81,7 @@ class VisualizationService:
         if not mt_ids:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=(
-                    f"Organisation {org.name} has no mapped "
-                    "member type"
-                ),
+                detail="Organisation has no mapped member type",
             )
 
         mapping = (
@@ -97,10 +96,7 @@ class VisualizationService:
         if not mapping or not mapping.peer_group_detail:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=(
-                    f"Organisation {org.name} has no mapped "
-                    "peer group"
-                ),
+                detail="Organisation has no mapped peer group",
             )
 
         return org, mapping.peer_group_detail
@@ -119,16 +115,15 @@ class VisualizationService:
                 return None
             raise
 
-    def extract_member_answers(
+    def _extract_latest_submission_ids(
         self,
         session: Session,
         organisation_id: int,
         years: List[int],
-    ) -> Dict[int, Dict[int, Any]]:
+    ) -> Tuple[List[int], Dict[int, int]]:
         """
-        Extracts submitted survey answers for organisation across target years.
-        Selects the latest submission per (year, form).
-        Returns a dictionary mapping: year -> question_id -> value/list.
+        Finds the latest submitted Data ID per (year, form) for an
+        organisation across target years.
         """
         data_rows = (
             session.query(
@@ -156,7 +151,32 @@ class VisualizationService:
                 latest_submissions[key] = row.id
                 data_to_year[row.id] = year
 
-        selected_data_ids = list(latest_submissions.values())
+        return list(latest_submissions.values()), data_to_year
+
+    def extract_member_answers(
+        self,
+        session: Session,
+        organisation_id: int,
+        years: List[int],
+        submission_lookup: Optional[
+            Tuple[List[int], Dict[int, int]]
+        ] = None,
+    ) -> Dict[int, Dict[int, Any]]:
+        """
+        Extracts submitted survey answers for organisation across target years.
+        Selects the latest submission per (year, form).
+        Returns a dictionary mapping: year -> question_id -> value/list.
+        """
+        if submission_lookup is not None:
+            selected_data_ids, data_to_year = submission_lookup
+        else:
+            selected_data_ids, data_to_year = (
+                self._extract_latest_submission_ids(
+                    session=session,
+                    organisation_id=organisation_id,
+                    years=years,
+                )
+            )
         year_answers: Dict[int, Dict[int, Any]] = {y: {} for y in years}
 
         if not selected_data_ids:
@@ -189,6 +209,180 @@ class VisualizationService:
                 year_answers[y][qid] = [curr, val]
 
         return year_answers
+
+    @staticmethod
+    def _strip_html(text: Optional[str]) -> str:
+        """Strips inline HTML tags and normalizes whitespace."""
+        if not text:
+            return ""
+        no_tags = re.sub(r"<[^>]+>", "", str(text))
+        return " ".join(no_tags.split())
+
+    @classmethod
+    def _sanitize_question_translations(
+        cls, translations: Optional[List[dict]]
+    ) -> Optional[List[Dict[str, str]]]:
+        """Extracts cleaned language/name pairs from question translations."""
+        if not isinstance(translations, list):
+            return None
+        cleaned: List[Dict[str, str]] = []
+        for item in translations:
+            if not isinstance(item, dict):
+                continue
+            lang = str(item.get("language") or "").strip()
+            name = cls._strip_html(item.get("name"))
+            if lang and name:
+                cleaned.append({"language": lang, "name": name})
+        return cleaned if cleaned else None
+
+    def extract_member_comments(
+        self,
+        session: Session,
+        organisation_id: int,
+        years: List[int],
+        submission_lookup: Optional[
+            Tuple[List[int], Dict[int, int]]
+        ] = None,
+    ) -> Dict[int, Dict[int, Dict[str, Any]]]:
+        """
+        Extracts non-empty survey question comments for organisation across
+        target years, grouped per (year, question_id) with question metadata
+        and deduplicated comments in display order.
+        """
+        if submission_lookup is not None:
+            selected_data_ids, data_to_year = submission_lookup
+        else:
+            selected_data_ids, data_to_year = (
+                self._extract_latest_submission_ids(
+                    session=session,
+                    organisation_id=organisation_id,
+                    years=years,
+                )
+            )
+        year_comments: Dict[int, Dict[int, Dict[str, Any]]] = {
+            y: {} for y in years
+        }
+
+        if not selected_data_ids:
+            return year_comments
+
+        comment_rows = (
+            session.query(
+                Answer.data,
+                Answer.question,
+                Answer.comment,
+                Answer.repeat_index,
+                Question.name.label("question_name"),
+                Question.translations.label("question_translations"),
+            )
+            .outerjoin(Question, Question.id == Answer.question)
+            .filter(
+                Answer.data.in_(selected_data_ids),
+                Answer.comment.isnot(None),
+            )
+            .order_by(Answer.repeat_index.asc(), Answer.id.asc())
+            .all()
+        )
+
+        for c_row in comment_rows:
+            if c_row.data not in data_to_year:
+                continue
+            cleaned = (c_row.comment or "").strip()
+            if not cleaned:
+                continue
+            y = data_to_year[c_row.data]
+            qid = c_row.question
+            entry = year_comments[y].get(qid)
+            if entry is None:
+                raw_qname = getattr(c_row, "question_name", None)
+                qname = self._strip_html(raw_qname) or f"Question {qid}"
+                raw_trans = getattr(c_row, "question_translations", None)
+                entry = {
+                    "question_id": qid,
+                    "question_name": qname,
+                    "translations": self._sanitize_question_translations(
+                        raw_trans
+                    ),
+                    "comments": [],
+                }
+                year_comments[y][qid] = entry
+            if cleaned not in entry["comments"]:
+                entry["comments"].append(cleaned)
+
+        return year_comments
+
+    @staticmethod
+    def _extract_formula_question_ids(formula: str) -> List[int]:
+        """Returns unique resolved question IDs referenced in formula."""
+        if not formula:
+            return []
+        return list(
+            dict.fromkeys(int(m) for m in re.findall(r"\bID(\d+)\b", formula))
+        )
+
+    @staticmethod
+    def _collect_indicator_comments(
+        question_ids: List[int],
+        comments_for_year: Dict[int, Any],
+        question_metadata: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> Optional[List[Dict[str, Any]]]:
+        """
+        Aggregates compact comments across indicator questions and populates
+        a shared question_metadata map keyed by string question_id.
+        """
+        collected: List[Dict[str, Any]] = []
+        for qid in question_ids:
+            raw_entry = comments_for_year.get(qid)
+            if not raw_entry:
+                continue
+            if isinstance(raw_entry, dict):
+                q_comments = [
+                    str(c).strip()
+                    for c in (raw_entry.get("comments") or [])
+                    if str(c).strip()
+                ]
+                if not q_comments:
+                    continue
+                qid_val = raw_entry.get("question_id", qid)
+                q_key = str(qid_val)
+                if (
+                    question_metadata is not None
+                    and q_key not in question_metadata
+                ):
+                    question_metadata[q_key] = {
+                        "name": (
+                            raw_entry.get("question_name")
+                            or f"Question {qid_val}"
+                        ),
+                        "translations": raw_entry.get("translations"),
+                    }
+                collected.append(
+                    {
+                        "question_id": qid_val,
+                        "comments": list(dict.fromkeys(q_comments)),
+                    }
+                )
+            elif isinstance(raw_entry, list):
+                q_comments = [
+                    str(c).strip() for c in raw_entry if str(c).strip()
+                ]
+                if q_comments:
+                    q_key = str(qid)
+                    if (
+                        question_metadata is not None
+                        and q_key not in question_metadata
+                    ):
+                        question_metadata[q_key] = {
+                            "name": f"Question {qid}",
+                            "translations": None,
+                        }
+                    collected.append(
+                        {
+                            "question_id": qid,
+                            "comments": list(dict.fromkeys(q_comments)),
+                        }
+                    )
+        return collected if collected else None
 
     def get_individual_dashboard(
         self,
@@ -232,18 +426,30 @@ class VisualizationService:
                 session=session, organisation_id=organisation_id
             )
         else:
-            org, assigned_peer_group = self.resolve_organisation_peer_group(
+            _, assigned_peer_group = self.resolve_organisation_peer_group(
                 session=session, organisation_id=organisation_id
             )
             benchmark_peer_group = assigned_peer_group
 
         resolved_years = self.benchmark_service.resolve_years(years)
 
-        # 1. Extract member survey submissions
+        # 1. Extract member survey submissions and question comments once
+        submission_lookup = self._extract_latest_submission_ids(
+            session=session,
+            organisation_id=organisation_id,
+            years=resolved_years,
+        )
         year_answers = self.extract_member_answers(
             session=session,
             organisation_id=organisation_id,
             years=resolved_years,
+            submission_lookup=submission_lookup,
+        )
+        year_comments = self.extract_member_comments(
+            session=session,
+            organisation_id=organisation_id,
+            years=resolved_years,
+            submission_lookup=submission_lookup,
         )
 
         # 2. Retrieve peer group benchmarks from BenchmarkService
@@ -262,6 +468,7 @@ class VisualizationService:
 
         # 3. Assemble challenges and indicators
         challenges_dto = []
+        question_metadata: Dict[str, Dict[str, Any]] = {}
         for ch in self.config.get("challenges", []):
             ch_dto = {
                 "id": ch["id"],
@@ -273,6 +480,9 @@ class VisualizationService:
                 ind_id = ind["id"]
                 formula = ind["formula"]
                 resolved_formula = self.resolver.resolve_formula(formula)
+                resolved_qids = self._extract_formula_question_ids(
+                    resolved_formula
+                )
                 year_index_qid = ind.get("year_index_question")
                 resolved_year_qid = (
                     self.resolver.resolve_question_id(year_index_qid)
@@ -283,6 +493,9 @@ class VisualizationService:
                 series = []
                 if resolved_year_qid:
                     member_values_by_year: Dict[int, Optional[float]] = {}
+                    member_comments_by_year: Dict[
+                        int, Optional[List[Dict[str, Any]]]
+                    ] = {}
                     for sub_y in sorted(resolved_years):
                         answers_for_year = year_answers.get(sub_y, {})
                         if not answers_for_year:
@@ -299,6 +512,12 @@ class VisualizationService:
                             if target_year is None:
                                 target_year = sub_y
                             member_values_by_year[target_year] = calc_val
+                            ind_comments = self._collect_indicator_comments(
+                                resolved_qids,
+                                year_comments.get(sub_y, {}),
+                                question_metadata,
+                            )
+                            member_comments_by_year[target_year] = ind_comments
 
                     for y in resolved_years:
                         calc_val = member_values_by_year.get(y)
@@ -309,6 +528,7 @@ class VisualizationService:
                                 "member": calc_val,
                                 "isco_median": b_pt.get("isco_median"),
                                 "gisco_median": b_pt.get("gisco_median"),
+                                "comments": member_comments_by_year.get(y),
                             }
                         )
                 else:
@@ -329,6 +549,11 @@ class VisualizationService:
                                 "member": calc_val,
                                 "isco_median": b_pt.get("isco_median"),
                                 "gisco_median": b_pt.get("gisco_median"),
+                                "comments": self._collect_indicator_comments(
+                                    resolved_qids,
+                                    year_comments.get(y, {}),
+                                    question_metadata,
+                                ),
                             }
                         )
 
@@ -409,19 +634,15 @@ class VisualizationService:
             }
 
         return {
-            "organisation": {
-                "id": org.id,
-                "name": org.name,
-                "peer_group": (
-                    {
-                        "id": assigned_peer_group.id,
-                        "code": assigned_peer_group.code,
-                        "name": assigned_peer_group.name,
-                    }
-                    if assigned_peer_group
-                    else None
-                ),
-            },
+            "assigned_peer_group": (
+                {
+                    "id": assigned_peer_group.id,
+                    "code": assigned_peer_group.code,
+                    "name": assigned_peer_group.name,
+                }
+                if assigned_peer_group
+                else None
+            ),
             "active_peer_group": {
                 "id": benchmark_peer_group.id,
                 "code": benchmark_peer_group.code,
@@ -434,6 +655,7 @@ class VisualizationService:
             "peer_aggregation": (
                 self.benchmark_service.resolve_aggregation_strategy()
             ),
+            "question_metadata": question_metadata or None,
             "member_message": member_message_dto,
             "member_messages": member_messages_dto,
         }

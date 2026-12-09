@@ -58,11 +58,136 @@ const formatPercent = (val, naText = "N/A", scaleFactor = 1) => {
   return `${scaled.toFixed(1)}%`;
 };
 
+export const escapeHtml = (val) =>
+  String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+const resolveQuestionCommentLabel = (
+  group,
+  activeLang = "en",
+  questionMetadata = null
+) => {
+  if (!group || typeof group !== "object") {
+    return "";
+  }
+  const qKey =
+    group.question_id !== null && typeof group.question_id !== "undefined"
+      ? String(group.question_id)
+      : null;
+  const meta =
+    qKey && questionMetadata && typeof questionMetadata === "object"
+      ? questionMetadata[qKey]
+      : null;
+  const translations = meta?.translations ?? group.translations;
+  const fallbackName = meta?.name ?? group.question_name ?? "";
+  const langLower = String(activeLang || "en").toLowerCase();
+  if (Array.isArray(translations)) {
+    const matched = translations.find(
+      (t) => t?.language?.toLowerCase() === langLower && t?.name
+    );
+    if (matched?.name) {
+      return String(matched.name).trim();
+    }
+  }
+  return String(fallbackName).trim();
+};
+
+export const formatChartTooltip = (
+  params,
+  seriesData = [],
+  naLabel = "N/A",
+  commentsLabel = "Comments",
+  activeLang = "en",
+  questionMetadata = null
+) => {
+  if (!Array.isArray(params) || params.length === 0) {
+    return "";
+  }
+  const first = params[0];
+  const yearLabel = escapeHtml(first?.axisValueLabel ?? first?.axisValue ?? "");
+  const rowsHtml = params
+    .map((item) => {
+      const val =
+        item?.value !== null && typeof item?.value !== "undefined"
+          ? `${escapeHtml(item.value)}%`
+          : escapeHtml(naLabel);
+      const marker = item?.marker || "";
+      const name = escapeHtml(item?.seriesName || "");
+      return `<div style="display:flex;justify-content:space-between;gap:12px;"><span>${marker}${name}</span><strong>${val}</strong></div>`;
+    })
+    .join("");
+
+  const dataIndex = first?.dataIndex;
+  const rawComments =
+    typeof dataIndex === "number" ? seriesData?.[dataIndex]?.comments : null;
+
+  const commentGroups = [];
+  if (Array.isArray(rawComments)) {
+    const legacyStrings = [];
+    rawComments.forEach((entry) => {
+      if (typeof entry === "string") {
+        const trimmed = entry.trim();
+        if (trimmed) {
+          legacyStrings.push(trimmed);
+        }
+      } else if (entry && typeof entry === "object") {
+        const cleanComments = Array.isArray(entry.comments)
+          ? entry.comments
+              .map((c) => (typeof c === "string" ? c.trim() : ""))
+              .filter(Boolean)
+          : [];
+        if (cleanComments.length > 0) {
+          commentGroups.push({
+            label: resolveQuestionCommentLabel(
+              entry,
+              activeLang,
+              questionMetadata
+            ),
+            comments: cleanComments,
+          });
+        }
+      }
+    });
+    if (legacyStrings.length > 0) {
+      commentGroups.push({ label: "", comments: legacyStrings });
+    }
+  }
+
+  let commentsHtml = "";
+  if (commentGroups.length > 0) {
+    const itemsHtml = commentGroups
+      .map((group) => {
+        const bullets = group.comments
+          .map(
+            (c) => `<div style="margin-top:2px;">&bull; ${escapeHtml(c)}</div>`
+          )
+          .join("");
+        const labelHtml = group.label
+          ? `<div style="font-size:11px;font-weight:600;color:#334155;margin-top:4px;">${escapeHtml(
+              group.label
+            )}</div>`
+          : "";
+        return `${labelHtml}${bullets}`;
+      })
+      .join("");
+    commentsHtml = `<div style="max-width:340px;white-space:normal;word-break:break-word;margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;font-size:12px;color:#475569;"><div style="font-weight:600;color:#1e293b;margin-bottom:2px;">${escapeHtml(
+      commentsLabel
+    )}</div>${itemsHtml}</div>`;
+  }
+
+  return `<div style="min-width:160px;"><div style="font-weight:600;margin-bottom:4px;">${yearLabel}</div>${rowsHtml}${commentsHtml}</div>`;
+};
+
 const IndicatorLineChartCard = ({
   indicator,
   organisationName = "",
   peerGroupName,
   peerAggregation = "median",
+  questionMetadata = null,
   hideToolbox = false,
 }) => {
   const { language } = store.useState((s) => s);
@@ -242,10 +367,16 @@ const IndicatorLineChartCard = ({
       },
       tooltip: {
         trigger: "axis",
-        valueFormatter: (value) =>
-          value !== null && typeof value !== "undefined"
-            ? `${value}%`
-            : naLabel,
+        confine: true,
+        formatter: (params) =>
+          formatChartTooltip(
+            params,
+            indicator?.series || [],
+            naLabel,
+            text.dashboardTooltipComments || "Comments",
+            activeLang,
+            questionMetadata
+          ),
       },
       legend: {
         show: true,
@@ -317,7 +448,15 @@ const IndicatorLineChartCard = ({
         },
       ],
     };
-  }, [chartSeriesMeta, naLabel, hideToolbox]);
+  }, [
+    chartSeriesMeta,
+    indicator,
+    naLabel,
+    hideToolbox,
+    text,
+    activeLang,
+    questionMetadata,
+  ]);
 
   const tableColumns = useMemo(() => {
     const baseColumns = [
@@ -494,12 +633,39 @@ IndicatorLineChartCard.propTypes = {
         member: PropTypes.number,
         isco_median: PropTypes.number,
         gisco_median: PropTypes.number,
+        comments: PropTypes.arrayOf(
+          PropTypes.oneOfType([
+            PropTypes.string,
+            PropTypes.shape({
+              question_id: PropTypes.number,
+              question_name: PropTypes.string,
+              translations: PropTypes.arrayOf(
+                PropTypes.shape({
+                  language: PropTypes.string,
+                  name: PropTypes.string,
+                })
+              ),
+              comments: PropTypes.arrayOf(PropTypes.string),
+            }),
+          ])
+        ),
       })
     ),
   }),
   organisationName: PropTypes.string,
   peerGroupName: PropTypes.string,
   peerAggregation: PropTypes.string,
+  questionMetadata: PropTypes.objectOf(
+    PropTypes.shape({
+      name: PropTypes.string,
+      translations: PropTypes.arrayOf(
+        PropTypes.shape({
+          language: PropTypes.string,
+          name: PropTypes.string,
+        })
+      ),
+    })
+  ),
   hideToolbox: PropTypes.bool,
 };
 
@@ -508,6 +674,7 @@ IndicatorLineChartCard.defaultProps = {
   organisationName: "",
   peerGroupName: "",
   peerAggregation: "median",
+  questionMetadata: null,
   hideToolbox: false,
 };
 

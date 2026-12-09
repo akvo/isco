@@ -224,7 +224,29 @@ const MemberDashboardPage = () => {
     );
   }, [optionValues]);
 
-  const assignedPeerGroup = dashboardData?.organisation?.peer_group || null;
+  const displayedOrgName = useMemo(() => {
+    const targetId = isAdmin
+      ? getCleanOrgId(selectedOrgId) || getCleanOrgId(user?.organisation)
+      : getCleanOrgId(user?.organisation);
+
+    if (
+      user?.organisation &&
+      typeof user.organisation === "object" &&
+      user.organisation.name &&
+      (!targetId || getCleanOrgId(user.organisation) === targetId)
+    ) {
+      return user.organisation.name;
+    }
+
+    const pool = [
+      ...(optionValues?.organisationInSameIsco || []),
+      ...(optionValues?.organisation || []),
+    ];
+    const matched = pool.find((o) => Number(o?.id) === targetId);
+    return matched?.name || "";
+  }, [isAdmin, selectedOrgId, user?.organisation, optionValues]);
+
+  const assignedPeerGroup = dashboardData?.assigned_peer_group || null;
   const activeBenchmarkPeerGroup =
     dashboardData?.active_peer_group || assignedPeerGroup;
   const activePeerAggregation = (
@@ -283,10 +305,11 @@ const MemberDashboardPage = () => {
                   paragraph={{ rows: 2, width: ["80%", "60%"] }}
                   title={{ width: "50%" }}
                 />
-              ) : dashboardData?.organisation ? (
+              ) : !error && dashboardData?.challenges?.length > 0 ? (
                 <>
                   <Title level={2} className="dashboard-title">
-                    {text.dashboardTitle} – {dashboardData.organisation.name}
+                    {text.dashboardTitle}
+                    {displayedOrgName ? ` – ${displayedOrgName}` : ""}
                   </Title>
                   <Text className="dashboard-subtitle">
                     {text.dashboardSubtitlePrefix}{" "}
@@ -345,9 +368,7 @@ const MemberDashboardPage = () => {
                       data-testid="print-dashboard-btn"
                       onClick={() => {
                         originalTitleRef.current = document.title;
-                        const memberSlug = (
-                          dashboardData?.organisation?.name || "member"
-                        )
+                        const memberSlug = (displayedOrgName || "member")
                           .replace(/[^a-zA-Z0-9_-]+/g, "_")
                           .replace(/^_|_$/g, "");
                         const peerSlug = (
@@ -398,7 +419,7 @@ const MemberDashboardPage = () => {
                     showSearch
                     placeholder={text.selectOrganisationPlaceholder}
                     optionFilterProp="children"
-                    value={selectedOrgId || dashboardData?.organisation?.id}
+                    value={selectedOrgId || void 0}
                     onChange={handleOrganisationChange}
                     {...globalSelectProps}
                   >
@@ -478,8 +499,7 @@ const MemberDashboardPage = () => {
 
         {!loading &&
           !error &&
-          (!dashboardData?.organisation ||
-            !dashboardData?.challenges ||
+          (!dashboardData?.challenges ||
             dashboardData.challenges.length === 0) && (
             <div className="dashboard-empty">
               <Empty
@@ -556,13 +576,14 @@ const MemberDashboardPage = () => {
                               >
                                 <IndicatorLineChartCard
                                   indicator={indicator}
-                                  organisationName={
-                                    dashboardData?.organisation?.name || ""
-                                  }
+                                  organisationName={displayedOrgName}
                                   peerGroupName={getPeerGroupName(
                                     activeBenchmarkPeerGroup
                                   )}
                                   peerAggregation={activePeerAggregation}
+                                  questionMetadata={
+                                    dashboardData?.question_metadata
+                                  }
                                   hideToolbox={isPrinting}
                                 />
                               </Col>

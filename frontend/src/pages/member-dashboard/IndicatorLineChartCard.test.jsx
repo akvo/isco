@@ -1,6 +1,8 @@
 import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import IndicatorLineChartCard from "./IndicatorLineChartCard";
+import IndicatorLineChartCard, {
+  formatChartTooltip,
+} from "./IndicatorLineChartCard";
 import { store } from "../../lib";
 
 // Mock matchMedia for Ant Design components in jsdom
@@ -401,8 +403,123 @@ describe("IndicatorLineChartCard Component (TASK-06)", () => {
     );
 
     expect(rawConfig.tooltip.trigger).toBe("axis");
+    expect(rawConfig.tooltip.confine).toBe(true);
     expect(rawConfig.series).toHaveLength(3);
     expect(rawConfig.series[0].connectNulls).toBe(false);
+  });
+
+  test("formats chart hover tooltip with normalized questionMetadata lookup, i18n label, XSS escaping, and omits section when empty", () => {
+    const questionMetadata = {
+      840: {
+        name: "Direct farm <script>coordinates</script>",
+        translations: [{ language: "de", name: "Direkte Farm-Koordinaten" }],
+      },
+      841: {
+        name: "Farm polygon share",
+        translations: [{ language: "de", name: "Anteil mit Polygonen" }],
+      },
+    };
+
+    const seriesWithComments = [
+      {
+        year: 2022,
+        member: 0.342,
+        gisco_median: 0.37,
+        isco_median: 0.364,
+        comments: [
+          {
+            question_id: 840,
+            comments: [
+              "Verified cooperative list",
+              'Includes <script>alert("xss")</script> notes',
+            ],
+          },
+          {
+            question_id: 841,
+            comments: ["Audited against EUDR requirements"],
+          },
+        ],
+      },
+      {
+        year: 2023,
+        member: 0.5,
+        gisco_median: 0.45,
+        isco_median: 0.4,
+        comments: null,
+      },
+    ];
+
+    const params2022 = [
+      {
+        axisValueLabel: "2022",
+        dataIndex: 0,
+        marker: "<span/>",
+        seriesName: "Member",
+        value: 34.2,
+      },
+      {
+        axisValueLabel: "2022",
+        dataIndex: 0,
+        marker: "<span/>",
+        seriesName: "GISCO Peer Median",
+        value: null,
+      },
+    ];
+
+    const htmlWithComments = formatChartTooltip(
+      params2022,
+      seriesWithComments,
+      "N/A",
+      "Comments",
+      "en",
+      questionMetadata
+    );
+    expect(htmlWithComments).toContain("2022");
+    expect(htmlWithComments).toContain("34.2%");
+    expect(htmlWithComments).toContain("N/A");
+    expect(htmlWithComments).toContain("Comments");
+    expect(htmlWithComments).toContain(
+      "Direct farm &lt;script&gt;coordinates&lt;/script&gt;"
+    );
+    expect(htmlWithComments).toContain("Farm polygon share");
+    expect(htmlWithComments).toContain("Verified cooperative list");
+    expect(htmlWithComments).toContain(
+      "Includes &lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt; notes"
+    );
+    expect(htmlWithComments).toContain("Audited against EUDR requirements");
+    expect(htmlWithComments).not.toContain("<script>");
+
+    const htmlGerman = formatChartTooltip(
+      params2022,
+      seriesWithComments,
+      "k.A.",
+      "Kommentare",
+      "de",
+      questionMetadata
+    );
+    expect(htmlGerman).toContain("Kommentare");
+    expect(htmlGerman).toContain("Direkte Farm-Koordinaten");
+    expect(htmlGerman).toContain("Anteil mit Polygonen");
+
+    const params2023 = [
+      {
+        axisValueLabel: "2023",
+        dataIndex: 1,
+        marker: "<span/>",
+        seriesName: "Member",
+        value: 50,
+      },
+    ];
+    const htmlWithoutComments = formatChartTooltip(
+      params2023,
+      seriesWithComments,
+      "N/A",
+      "Comments",
+      "en",
+      questionMetadata
+    );
+    expect(htmlWithoutComments).toContain("50%");
+    expect(htmlWithoutComments).not.toContain("Comments");
   });
 
   test("preserves small percentage values (<= 1%) in 0-100 percentage series and scales ratios > 1.0", () => {

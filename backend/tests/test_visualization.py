@@ -299,11 +299,10 @@ async def test_member_user_access_own_dashboard(
     assert res.status_code == 200
 
     data = res.json()
-    assert "organisation" in data
-    assert data["organisation"]["id"] == test_setup["org_a"].id
-    assert data["organisation"]["name"] == test_setup["org_a"].name
-    assert "peer_group" in data["organisation"]
-    pg_res = data["organisation"]["peer_group"]
+    assert "organisation" not in data
+    assert test_setup["org_a"].name not in res.text
+    assert "assigned_peer_group" in data
+    pg_res = data["assigned_peer_group"]
     assert pg_res["id"] == test_setup["peer_group"].id
     assert pg_res["code"] == test_setup["peer_group"].code
 
@@ -378,26 +377,85 @@ async def test_member_user_own_organisation_query_param_allowed(
         headers=headers,
     )
     assert res.status_code == 200
-    assert res.json()["organisation"]["id"] == own_org_id
+    data = res.json()
+    assert "organisation" not in data
+    assert test_setup["org_a"].name not in res.text
+    assert data["assigned_peer_group"]["id"] == test_setup["peer_group"].id
 
 
 async def test_secretariat_admin_switch_organisation(
-    app: FastAPI, client: AsyncClient, test_setup: dict
+    app: FastAPI, client: AsyncClient, test_setup: dict, session: Session
 ):
     """
     UAC-04.2:
     secretariat_admin can pass ?organisation_id={id} to inspect any member.
     """
-    headers = {"Authorization": f"Bearer {test_setup['sec_admin_token']}"}
-    target_org_id = test_setup["org_b"].id
-    res = await client.get(
-        f"/visualization/individual-dashboard?organisation_id={target_org_id}",
-        headers=headers,
+    from models.member_message import MemberMessage
+
+    org_b_id = test_setup["org_b"].id
+    created_msg = MemberMessage(
+        organisation=org_b_id,
+        year=2024,
+        message="Org B specific verification feedback",
     )
-    assert res.status_code == 200
-    data = res.json()
-    assert data["organisation"]["id"] == target_org_id
-    assert data["organisation"]["name"] == test_setup["org_b"].name
+    session.add(created_msg)
+    session.commit()
+
+    try:
+        headers = {"Authorization": f"Bearer {test_setup['sec_admin_token']}"}
+        res = await client.get(
+            f"/visualization/individual-dashboard?organisation_id={org_b_id}",
+            headers=headers,
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert "organisation" not in data
+        assert test_setup["org_b"].name not in res.text
+        assert data["assigned_peer_group"]["id"] == test_setup["peer_group"].id
+        assert any(
+            m["message"] == "Org B specific verification feedback"
+            for m in (data.get("member_messages") or [])
+        )
+    finally:
+        session.delete(created_msg)
+        session.commit()
+
+
+async def test_individual_dashboard_json_anonymized_preserves_rbac(
+    app: FastAPI, client: AsyncClient, test_setup: dict
+):
+    """
+    TASK-06: Response JSON excludes organisation ID/name for both member and
+    secretariat_admin while enforcing cross-org 403 Forbidden RBAC.
+    """
+    member_headers = {"Authorization": f"Bearer {test_setup['user_a_token']}"}
+    res_member = await client.get(
+        "/visualization/individual-dashboard", headers=member_headers
+    )
+    assert res_member.status_code == 200
+    assert "organisation" not in res_member.json()
+    assert test_setup["org_a"].name not in res_member.text
+
+    # Member requesting another org stays blocked with 403
+    res_forbidden = await client.get(
+        "/visualization/individual-dashboard"
+        f"?organisation_id={test_setup['org_b'].id}",
+        headers=member_headers,
+    )
+    assert res_forbidden.status_code == 403
+
+    # Secretariat admin inspecting org_b sees no organisation PII in JSON
+    admin_headers = {
+        "Authorization": f"Bearer {test_setup['sec_admin_token']}"
+    }
+    res_admin = await client.get(
+        "/visualization/individual-dashboard"
+        f"?organisation_id={test_setup['org_b'].id}",
+        headers=admin_headers,
+    )
+    assert res_admin.status_code == 200
+    assert "organisation" not in res_admin.json()
+    assert test_setup["org_b"].name not in res_admin.text
 
 
 async def test_secretariat_admin_cannot_switch_to_other_isco_org_403(
@@ -469,7 +527,10 @@ async def test_secretariat_admin_default_organisation(
         "/visualization/individual-dashboard", headers=headers
     )
     assert res.status_code == 200
-    assert res.json()["organisation"]["id"] == test_setup["org_a"].id
+    data = res.json()
+    assert "organisation" not in data
+    assert test_setup["org_a"].name not in res.text
+    assert data["assigned_peer_group"]["id"] == test_setup["peer_group"].id
 
 
 async def test_non_existent_organisation_404(
@@ -501,7 +562,7 @@ async def test_organisation_without_mapped_peer_group_422(
     )
     assert res.status_code == 422
     detail = res.json().get("detail", "")
-    assert test_setup["org_c"].name in detail
+    assert test_setup["org_c"].name not in detail
     assert (
         "no mapped member type" in detail.lower()
         or "no mapped peer group" in detail.lower()
@@ -748,7 +809,7 @@ def test_service_direct_no_peer_group(session: Session):
             session=session, organisation_id=unmapped_org.id
         )
     assert exc_info.value.status_code == 422
-    assert unmapped_org.name in exc_info.value.detail
+    assert unmapped_org.name not in exc_info.value.detail
     assert "no mapped peer group" in str(exc_info.value.detail).lower()
 
 
@@ -858,6 +919,9 @@ def test_route_handler_direct_calls(session: Session, test_setup: dict):
     from unittest.mock import MagicMock
 
     service = VisualizationService()
+    service.get_individual_dashboard = MagicMock(
+        wraps=service.get_individual_dashboard
+    )
 
     # 1. Secretariat Admin accessing foreign org
     mock_req_admin = MagicMock()
@@ -873,7 +937,13 @@ def test_route_handler_direct_calls(session: Session, test_setup: dict):
         credentials=None,
         service=service,
     )
-    assert res_admin["organisation"]["id"] == test_setup["org_b"].id
+    assert service.get_individual_dashboard.call_args.kwargs[
+        "organisation_id"
+    ] == test_setup["org_b"].id
+    assert "organisation" not in res_admin
+    assert (
+        res_admin["assigned_peer_group"]["id"] == test_setup["peer_group"].id
+    )
 
     # 2. Secretariat Admin omitting organisation_id
     res_admin_default = get_individual_dashboard(
@@ -884,7 +954,14 @@ def test_route_handler_direct_calls(session: Session, test_setup: dict):
         credentials=None,
         service=service,
     )
-    assert res_admin_default["organisation"]["id"] == test_setup["org_a"].id
+    assert service.get_individual_dashboard.call_args.kwargs[
+        "organisation_id"
+    ] == test_setup["org_a"].id
+    assert "organisation" not in res_admin_default
+    assert (
+        res_admin_default["assigned_peer_group"]["id"]
+        == test_setup["peer_group"].id
+    )
 
     # 3. Member User accessing own org
     mock_req_user = MagicMock()
@@ -900,7 +977,8 @@ def test_route_handler_direct_calls(session: Session, test_setup: dict):
         credentials=None,
         service=service,
     )
-    assert res_user["organisation"]["id"] == test_setup["org_a"].id
+    assert "organisation" not in res_user
+    assert res_user["assigned_peer_group"]["id"] == test_setup["peer_group"].id
 
     # 4. Member User passing another org -> 403 Forbidden
     with pytest.raises(HTTPException) as exc_403:
@@ -1131,7 +1209,9 @@ def test_individual_dashboard_caching_and_subsequent_calls(
         years=[2022, 2023],
     )
 
-    assert res1["organisation"]["id"] == res2["organisation"]["id"]
+    assert "organisation" not in res1
+    assert "organisation" not in res2
+    assert res1["assigned_peer_group"] == res2["assigned_peer_group"]
     assert res1["years"] == res2["years"]
     assert len(res1["challenges"]) == len(res2["challenges"])
 
@@ -1172,7 +1252,7 @@ async def test_individual_dashboard_peer_group_override(
     assert len(data["peer_groups"]) >= 1
     assert data["active_peer_group"]["id"] == pg2.id
     assert (
-        data["organisation"]["peer_group"]["id"]
+        data["assigned_peer_group"]["id"]
         == test_setup["peer_group"].id
     )
 
@@ -1210,8 +1290,9 @@ async def test_individual_dashboard_unmapped_org_with_peer_group_override(
     res = await client.get(url, headers=headers)
     assert res.status_code == 200
     data = res.json()
-    assert data["organisation"]["id"] == unmapped_org_id
-    assert data["organisation"]["peer_group"] is None
+    assert "organisation" not in data
+    assert test_setup["org_c"].name not in res.text
+    assert data["assigned_peer_group"] is None
     assert data["active_peer_group"]["id"] == mapped_pg_id
     assert data["enable_peer_group_filter"] is True
 
@@ -1240,7 +1321,7 @@ def test_peer_group_filter_feature_flag_disabled(
         assert res["enable_peer_group_filter"] is False
         assert res["peer_groups"] == []
         assert (
-            res["organisation"]["peer_group"]["id"]
+            res["assigned_peer_group"]["id"]
             == test_setup["peer_group"].id
         )
     finally:
@@ -1859,3 +1940,351 @@ async def test_upload_feedback_validation_errors(
         headers=headers_admin,
     )
     assert res_large.status_code == 413
+
+
+def test_extract_member_comments_and_dashboard_series_aggregation(
+    session: Session, test_setup: dict
+):
+    """
+    TASK-05: Verifies question comment extraction, deduplication across
+    multi-question indicators & repeat rows, empty/whitespace filtering,
+    and None when a year has no comments.
+    """
+    from routes.visualization import IndividualDashboardResponse
+    from services.visualization_service import VisualizationService
+
+    service = VisualizationService()
+    org_a = test_setup["org_a"]
+
+    form = session.query(Form).filter(Form.id == 7).first()
+    if not form:
+        form = Form(
+            id=7,
+            name="Member Survey Webform",
+            description="Test",
+            enable_prefilled_value=False,
+            languages=["en"],
+        )
+        session.add(form)
+        session.commit()
+
+    qg = session.query(QuestionGroup).filter(QuestionGroup.form == 7).first()
+    if not qg:
+        qg = QuestionGroup(
+            id=7790,
+            form=7,
+            name="Test Group",
+            translations=[],
+            repeat=False,
+            order=1,
+            description=None,
+            repeat_text=None,
+            leading_question=None,
+            show_repeat_in_question_level=False,
+        )
+        session.add(qg)
+        session.commit()
+
+    qid_840 = service.resolver.resolve_question_id(840)
+    qid_841 = service.resolver.resolve_question_id(841)
+    q_meta = {
+        qid_840: (
+            "<b>Direct</b> farm coordinates",
+            [{"language": "de", "name": "<b>Direkte</b> Koordinaten"}],
+        ),
+        qid_841: (
+            "Farm polygon share",
+            [{"language": "de", "name": "Anteil mit Polygonen"}],
+        ),
+    }
+    created_q_meta = {}
+    for qid, (q_name, q_trans) in q_meta.items():
+        existing_q = session.query(Question).filter(Question.id == qid).first()
+        if not existing_q:
+            existing_q = Question(
+                id=qid,
+                name=q_name,
+                form=7,
+                question_group=qg.id,
+                translations=q_trans,
+                mandatory=False,
+                datapoint_name=False,
+                variable_name=f"ID{qid}",
+                type=QuestionType.number,
+                personal_data=False,
+                rule={},
+                tooltip=None,
+                cascade=None,
+                tooltip_translations=[],
+                repeating_objects=[],
+                order=qid,
+                core_mandatory=False,
+                deactivate=False,
+                autofield={},
+            )
+            session.add(existing_q)
+            session.commit()
+        created_q_meta[qid] = existing_q
+
+    sub_2022 = datetime(2022, 6, 15, 12, 0, 0)
+    sub_2023 = datetime(2023, 6, 15, 12, 0, 0)
+    data_2022 = Data(
+        name="Org A 2022 Comments",
+        form=7,
+        geo=[],
+        locked_by=None,
+        created_by=1,
+        organisation=org_a.id,
+        submitted_by=1,
+        created=sub_2022,
+        updated=sub_2022,
+        submitted=sub_2022,
+    )
+    data_2023 = Data(
+        name="Org A 2023 Comments",
+        form=7,
+        geo=[],
+        locked_by=None,
+        created_by=1,
+        organisation=org_a.id,
+        submitted_by=1,
+        created=sub_2023,
+        updated=sub_2023,
+        submitted=sub_2023,
+    )
+    session.add_all([data_2022, data_2023])
+    session.commit()
+    session.refresh(data_2022)
+    session.refresh(data_2023)
+
+    session.add_all(
+        [
+            Answer(
+                data=data_2022.id,
+                question=qid_840,
+                created=sub_2022,
+                value=10.0,
+                repeat_index=0,
+                comment="  Verified farm list  ",
+            ),
+            Answer(
+                data=data_2022.id,
+                question=qid_840,
+                created=sub_2022,
+                value=5.0,
+                repeat_index=1,
+                comment="Verified farm list",
+            ),
+            Answer(
+                data=data_2022.id,
+                question=qid_840,
+                created=sub_2022,
+                value=2.0,
+                repeat_index=2,
+                comment="Updated GPS boundary notes",
+            ),
+            Answer(
+                data=data_2022.id,
+                question=qid_841,
+                created=sub_2022,
+                value=20.0,
+                repeat_index=0,
+                comment="Includes cooperative polygons",
+            ),
+            Answer(
+                data=data_2023.id,
+                question=qid_840,
+                created=sub_2023,
+                value=15.0,
+                repeat_index=0,
+                comment="   ",
+            ),
+        ]
+    )
+    session.commit()
+
+    res = service.get_individual_dashboard(
+        session=session,
+        organisation_id=org_a.id,
+        years=[2022, 2023],
+    )
+
+    traceable_ind = None
+    for ch in res["challenges"]:
+        for ind in ch["indicators"]:
+            if ind["id"] == "sourced_traceable":
+                traceable_ind = ind
+                break
+        if traceable_ind:
+            break
+
+    assert traceable_ind is not None
+    pt_2022 = next(s for s in traceable_ind["series"] if s["year"] == 2022)
+    pt_2023 = next(s for s in traceable_ind["series"] if s["year"] == 2023)
+
+    expected_840_name = VisualizationService._strip_html(
+        created_q_meta[qid_840].name
+    )
+    expected_841_name = VisualizationService._strip_html(
+        created_q_meta[qid_841].name
+    )
+    expected_840_trans = VisualizationService._sanitize_question_translations(
+        created_q_meta[qid_840].translations
+    )
+    expected_841_trans = VisualizationService._sanitize_question_translations(
+        created_q_meta[qid_841].translations
+    )
+
+    assert pt_2022["comments"] == [
+        {
+            "question_id": qid_840,
+            "comments": ["Verified farm list", "Updated GPS boundary notes"],
+        },
+        {
+            "question_id": qid_841,
+            "comments": ["Includes cooperative polygons"],
+        },
+    ]
+    assert res["question_metadata"][str(qid_840)] == {
+        "name": expected_840_name,
+        "translations": expected_840_trans,
+    }
+    assert res["question_metadata"][str(qid_841)] == {
+        "name": expected_841_name,
+        "translations": expected_841_trans,
+    }
+    assert "<b>" not in res["question_metadata"][str(qid_840)]["name"]
+    assert pt_2023["comments"] is None
+
+    validated = IndividualDashboardResponse(**res)
+    assert validated.question_metadata is not None
+    assert str(qid_840) in validated.question_metadata
+    assert (
+        validated.question_metadata[str(qid_840)].name == expected_840_name
+    )
+
+
+def test_individual_dashboard_year_index_remaps_comments():
+    """
+    TASK-05: Verifies comments on year_index_question indicators follow
+    the remapped target_year.
+    """
+    from unittest.mock import MagicMock
+    from services.visualization_service import VisualizationService
+
+    service = VisualizationService()
+    mock_session = MagicMock()
+    mock_org = MagicMock()
+    mock_org.id = 1
+    mock_pg = MagicMock()
+    mock_pg.id = 10
+    mock_pg.code = "TEST"
+    mock_pg.name = "Test PG"
+    service.resolve_organisation_peer_group = MagicMock(
+        return_value=(mock_org, mock_pg)
+    )
+
+    qid_950 = service.resolver.resolve_question_id(950)
+    qid_845 = service.resolver.resolve_question_id(845)
+    qid_1215 = service.resolver.resolve_question_id(1215)
+
+    service.extract_member_answers = MagicMock(
+        return_value={
+            2022: {},
+            2023: {qid_950: 45.0, qid_845: 100.0, qid_1215: 2022.0},
+        }
+    )
+    service.extract_member_comments = MagicMock(
+        return_value={
+            2022: {},
+            2023: {
+                qid_950: {
+                    "question_id": qid_950,
+                    "question_name": "Households with LI gap measured",
+                    "translations": [
+                        {"language": "de", "name": "Haushalte mit LI-Lücke"}
+                    ],
+                    "comments": ["2022 benchmark study verified"],
+                }
+            },
+        }
+    )
+    service.benchmark_service.get_peer_group_benchmarks = MagicMock(
+        return_value={}
+    )
+    (
+        mock_session.query.return_value.filter.return_value
+        .order_by.return_value.all.return_value
+    ) = []
+    mock_session.query.return_value.order_by.return_value.all.return_value = []
+
+    res = service.get_individual_dashboard(
+        session=mock_session,
+        organisation_id=1,
+        years=[2022, 2023],
+    )
+
+    target_ind = None
+    for ch in res["challenges"]:
+        for ind in ch["indicators"]:
+            if ind["id"] == "li_benchmark_above_100":
+                target_ind = ind
+                break
+        if target_ind:
+            break
+
+    assert target_ind is not None
+    pt_2022 = next(s for s in target_ind["series"] if s["year"] == 2022)
+    pt_2023 = next(s for s in target_ind["series"] if s["year"] == 2023)
+    assert pt_2022["comments"] == [
+        {
+            "question_id": qid_950,
+            "comments": ["2022 benchmark study verified"],
+        }
+    ]
+    assert res["question_metadata"] == {
+        str(qid_950): {
+            "name": "Households with LI gap measured",
+            "translations": [
+                {"language": "de", "name": "Haushalte mit LI-Lücke"}
+            ],
+        }
+    }
+    assert pt_2023["comments"] is None
+
+    # Newer submission without comments mapping to same target_year clears old
+    service.extract_member_answers = MagicMock(
+        return_value={
+            2022: {qid_950: 40.0, qid_845: 100.0, qid_1215: 2022.0},
+            2023: {qid_950: 55.0, qid_845: 100.0, qid_1215: 2022.0},
+        }
+    )
+    service.extract_member_comments = MagicMock(
+        return_value={
+            2022: {
+                qid_950: {
+                    "question_id": qid_950,
+                    "question_name": "Households with LI gap measured",
+                    "translations": None,
+                    "comments": ["Stale 2022 submission comment"],
+                }
+            },
+            2023: {},
+        }
+    )
+    res_cleared = service.get_individual_dashboard(
+        session=mock_session,
+        organisation_id=1,
+        years=[2022, 2023],
+    )
+    cleared_ind = next(
+        ind
+        for ch in res_cleared["challenges"]
+        for ind in ch["indicators"]
+        if ind["id"] == "li_benchmark_above_100"
+    )
+    cleared_pt_2022 = next(
+        s for s in cleared_ind["series"] if s["year"] == 2022
+    )
+    assert cleared_pt_2022["member"] == 0.55
+    assert cleared_pt_2022["comments"] is None
