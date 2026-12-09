@@ -627,13 +627,19 @@ class VisualizationService:
         else:
             peer_groups_dto = []
 
-        # Query all member messages for target organisation
-        all_member_msgs = (
-            session.query(MemberMessage)
-            .filter(MemberMessage.organisation == organisation_id)
-            .order_by(MemberMessage.year.desc())
-            .all()
-        )
+        # Query member messages for target organisation within resolved_years
+        if resolved_years:
+            all_member_msgs = (
+                session.query(MemberMessage)
+                .filter(
+                    MemberMessage.organisation == organisation_id,
+                    MemberMessage.year.in_(resolved_years),
+                )
+                .order_by(MemberMessage.year.desc())
+                .all()
+            )
+        else:
+            all_member_msgs = []
 
         member_messages_dto = (
             [
@@ -651,9 +657,9 @@ class VisualizationService:
 
         # Resolve primary/active member message (latest or requested year)
         member_msg = None
-        if years and len(years) == 1:
+        if len(resolved_years) == 1:
             for m in all_member_msgs:
-                if m.year == years[0]:
+                if m.year == resolved_years[0]:
                     member_msg = m
                     break
         elif all_member_msgs:

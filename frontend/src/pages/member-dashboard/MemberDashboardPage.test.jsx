@@ -718,6 +718,14 @@ describe("Spec 010: Collapsible challenges & Print button", () => {
         )
       ).toBeInTheDocument();
     });
+    expect(
+      screen.getByText(
+        new RegExp(
+          `Annual Reporting Feedback \\(${new Date().getFullYear() - 1}\\)`,
+          "i"
+        )
+      )
+    ).toBeInTheDocument();
     expect(api.get).not.toHaveBeenCalled();
   });
 });

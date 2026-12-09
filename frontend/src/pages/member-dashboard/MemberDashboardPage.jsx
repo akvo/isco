@@ -238,7 +238,7 @@ const MemberDashboardPage = () => {
     if (dashboardData?.years && dashboardData.years.length > 0) {
       return Math.max(...dashboardData.years);
     }
-    return new Date().getFullYear();
+    return new Date().getFullYear() - 1;
   }, [dashboardData]);
 
   const handleDownloadTemplate = async () => {

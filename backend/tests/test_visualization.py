@@ -1106,29 +1106,42 @@ async def test_individual_dashboard_out_of_range_years(
     app: FastAPI, client: AsyncClient, test_setup: dict
 ):
     """
-    Verifies that requesting years where no member or peer submissions exist
-    gracefully returns None for all metric curves without crashing.
+    Verifies that past years without submissions return None curves, while
+    current/future years are clamped by the <= last_year cutoff.
     """
     token = test_setup["user_a_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
-    res = await client.get(
+    res_past = await client.get(
         app.url_path_for("visualization:individual_dashboard"),
         headers=headers,
-        params=[("years", 2038), ("years", 2039)],
+        params=[("years", 2018), ("years", 2019)],
     )
-    assert res.status_code == 200
-    data = res.json()
-    assert data["years"] == [2038, 2039]
+    assert res_past.status_code == 200
+    data_past = res_past.json()
+    assert data_past["years"] == [2018, 2019]
 
-    for ch in data["challenges"]:
+    for ch in data_past["challenges"]:
         for ind in ch["indicators"]:
             assert len(ind["series"]) == 2
             for pt in ind["series"]:
-                assert pt["year"] in [2038, 2039]
+                assert pt["year"] in [2018, 2019]
                 assert pt["member"] is None
                 assert pt["isco_median"] is None
                 assert pt["gisco_median"] is None
+
+    current_year = datetime.now().year
+    res_future = await client.get(
+        app.url_path_for("visualization:individual_dashboard"),
+        headers=headers,
+        params=[("years", current_year), ("years", 2038), ("years", 2039)],
+    )
+    assert res_future.status_code == 200
+    data_future = res_future.json()
+    assert data_future["years"] == []
+    for ch in data_future["challenges"]:
+        for ind in ch["indicators"]:
+            assert ind["series"] == []
 
 
 async def test_individual_dashboard_all_twelve_indicators_present(
@@ -2374,4 +2387,61 @@ async def test_peer_group_dashboard_access_gating_endpoints(
         assert res_admin_override.status_code == 200
     finally:
         session.delete(user_c)
+        session.commit()
+
+
+async def test_individual_dashboard_excludes_current_year_data_and_messages(
+    app: FastAPI, client: AsyncClient, test_setup: dict, session: Session
+):
+    """
+    TASK-02 (#721): Enforces max year = current_year - 1 uniformly across
+    member_user and secretariat_admin, including MemberMessage queries and
+    explicit ?years=<current_year> params.
+    """
+    from models.member_message import MemberMessage
+
+    org_a_id = test_setup["org_a"].id
+    current_year = datetime.now().year
+    msg_current = MemberMessage(
+        organisation=org_a_id,
+        year=current_year,
+        message="Unpublished current-year feedback",
+    )
+    session.add(msg_current)
+    session.commit()
+
+    try:
+        member_headers = {
+            "Authorization": f"Bearer {test_setup['user_a_token']}"
+        }
+        admin_headers = {
+            "Authorization": f"Bearer {test_setup['sec_admin_token']}"
+        }
+
+        for hdrs in (member_headers, admin_headers):
+            res_def = await client.get(
+                "/visualization/individual-dashboard", headers=hdrs
+            )
+            assert res_def.status_code == 200
+            d_def = res_def.json()
+            assert max(d_def["years"]) <= current_year - 1
+            assert current_year not in d_def["years"]
+            assert all(
+                m["year"] <= current_year - 1
+                for m in (d_def.get("member_messages") or [])
+            )
+            if d_def.get("member_message"):
+                assert d_def["member_message"]["year"] <= current_year - 1
+
+            res_explicit = await client.get(
+                f"/visualization/individual-dashboard?years={current_year}",
+                headers=hdrs,
+            )
+            assert res_explicit.status_code == 200
+            d_exp = res_explicit.json()
+            assert d_exp["years"] == []
+            assert d_exp["member_message"] is None
+            assert d_exp["member_messages"] is None
+    finally:
+        session.delete(msg_current)
         session.commit()
