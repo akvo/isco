@@ -3,7 +3,7 @@
 > **Document Type**: Feature Specification (Phase 0: Planning & Estimation)  
 > **Feature Number**: `015`  
 > **Feature Name**: `member_dashboard_partner_feedback`  
-> **Status**: `Approved`  
+> **Status**: `Implemented`  
 > **Author**: System Architect (`bmad-architect`) / Developer (`bmad-dev`)  
 > **Scope**: Member Dashboard Access Control (Peer Group Gating) & Year Cutoff Filter (`<= Last Year`)  
 > **Reference Docs**: [docs/lld/member_dashboard_lld.md](/docs/lld/member_dashboard_lld.md), [docs/features/014_member_dashboard_manager_feedback_spec.md](/docs/features/014_member_dashboard_manager_feedback_spec.md)
@@ -40,7 +40,7 @@ This specification consolidates two post-demo **Partner Feedback** items into **
 | Term | Exact Codebase Symbol / Path |
 | :--- | :--- |
 | User Profile Schema | `UserOrgDict` (`/backend/models/user.py`) |
-| Organisation Schema | `OrganisationDict` (`/backend/models/organisation.py`) |
+| Organisation Schema | `OrganisationDict` / `OrganisationIscoDict` (`/backend/models/organisation.py`) |
 | Current User Endpoint | `GET /user/me` (`/backend/routes/user.py`) |
 | Same-ISCO Orgs Endpoint | `GET /organisation/isco` (`/backend/routes/organisation.py`) |
 | Org Member-Type Link | `OrganisationMember` (`/backend/models/organisation_member.py`) |
@@ -123,7 +123,7 @@ sequenceDiagram
   - Add `has_dashboard_access: bool` to `UserOrgDict`.
   - In `me()`: set `res["has_dashboard_access"] = True` when `user.role == UserRole.secretariat_admin`, else `organisation_has_peer_group(session, user.organisation)`.
 - **`/backend/models/organisation.py` & `/backend/routes/organisation.py` (`GET /organisation/isco`) — `TASK-01`**:
-  - Add `has_peer_group: Optional[bool] = None` to `OrganisationDict` so FastAPI `response_model=List[OrganisationDict]` preserves the field during serialization.
+  - Define `OrganisationIscoDict(OrganisationDict)` with `has_peer_group: Optional[bool] = None` so `GET /organisation/isco` (`response_model=List[OrganisationIscoDict]`) preserves the field while leaving `OrganisationDict` backwards-compatible for `/organisation` and `/user/me`.
   - Compute `mapped_org_ids = get_peer_group_mapped_org_ids(session, org_ids)` in one batched query and attach `"has_peer_group": o.id in mapped_org_ids` to each serialized org dict.
 - **`/backend/routes/visualization.py` (`GET /visualization/individual-dashboard`) — `TASK-01`**:
   - For non-`secretariat_admin` users (`member_user`, `member_admin`), check `if not organisation_has_peer_group(session, target_org_id): raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your organisation is not assigned to an eligible peer group")` **before** calling `service.get_individual_dashboard(...)` (closing the `?peer_group_id=` bypass).
