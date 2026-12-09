@@ -37,7 +37,11 @@ import { useNotification } from "./util";
 import { uiText } from "./static";
 import orderBy from "lodash/orderBy";
 
-const Secure = ({ element: Element, adminPage = false }) => {
+const Secure = ({
+  element: Element,
+  adminPage = false,
+  dashboardPage = false,
+}) => {
   const user = store.useState((s) => s?.user);
   const [cookies] = useCookies(["AUTH_TOKEN"]);
   const isAuth = cookies?.AUTH_TOKEN && cookies?.AUTH_TOKEN !== "undefined";
@@ -46,6 +50,14 @@ const Secure = ({ element: Element, adminPage = false }) => {
   const isNotApproved = isAuth && !user?.approved;
   if (isNotApproved) {
     return <ErrorPage status="not-approved" />;
+  }
+  if (
+    isAuth &&
+    dashboardPage &&
+    user?.id &&
+    !(isAuthAdmin || user?.has_dashboard_access)
+  ) {
+    return <Navigate to="/" replace />;
   }
   if (isAuthAdmin && adminPage) {
     return <Element />;
@@ -168,11 +180,18 @@ const App = () => {
               res?.data?.filter((o) => o?.active),
               ["name"]
             ),
+            organisationInSameIscoLoaded: true,
           };
         });
       })
       .catch((e) => {
         console.error(e);
+        store.update((s) => {
+          s.optionValues = {
+            ...s.optionValues,
+            organisationInSameIscoLoaded: true,
+          };
+        });
       });
   };
 
@@ -276,7 +295,7 @@ const App = () => {
           <Route
             exact
             path="/dashboard"
-            element={<Secure element={MemberDashboard} />}
+            element={<Secure element={MemberDashboard} dashboardPage={true} />}
           />
           <Route exact path="/survey" element={<Secure element={Survey} />} />
           <Route

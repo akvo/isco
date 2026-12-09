@@ -26,6 +26,7 @@ from typing import List, Optional
 from util.mailer import Email, MailTypeEnum
 from http import HTTPStatus
 from util.common import get_prev_year
+from services.visualization_service import organisation_has_peer_group
 
 security = HTTPBearer()
 user_route = APIRouter()
@@ -216,6 +217,13 @@ def me(
     res = user.serialize
     res["organisation"] = organisation.serialize
     res["expired"] = req.state.authenticated.get("exp") or None
+    res["has_dashboard_access"] = (
+        True
+        if user.role == UserRole.secretariat_admin
+        else organisation_has_peer_group(
+            session=session, organisation_id=user.organisation
+        )
+    )
     return res
 
 

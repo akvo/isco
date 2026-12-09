@@ -2288,3 +2288,90 @@ def test_individual_dashboard_year_index_remaps_comments():
     )
     assert cleared_pt_2022["member"] == 0.55
     assert cleared_pt_2022["comments"] is None
+
+
+async def test_peer_group_dashboard_access_gating_endpoints(
+    app: FastAPI, client: AsyncClient, test_setup: dict, session: Session
+):
+    """
+    TASK-01 (#721):
+    - /user/me returns has_dashboard_access True for sec_admin & mapped member,
+      and False for unmapped member.
+    - /organisation/isco attaches has_peer_group via batched lookup.
+    - /visualization/individual-dashboard returns 403 for unmapped member even
+      with ?peer_group_id=, while sec_admin keeps 200 override access.
+    """
+    org_c_id = test_setup["org_c"].id
+    mapped_pg_id = test_setup["peer_group"].id
+
+    user_c = User(
+        name="User Gamma Unmapped",
+        email="user_c_gating@akvo.org",
+        phone_number="55555",
+        password="hashed_pw",
+        role=UserRole.member_user,
+        approved=True,
+        organisation=org_c_id,
+    )
+    user_c.email_verified = datetime.utcnow()
+    session.add(user_c)
+    session.commit()
+    session.refresh(user_c)
+
+    try:
+        user_c_token = create_access_token(
+            data={"email": user_c.email}
+        )["token"]
+        admin_headers = {
+            "Authorization": f"Bearer {test_setup['sec_admin_token']}"
+        }
+        mapped_headers = {
+            "Authorization": f"Bearer {test_setup['user_a_token']}"
+        }
+        unmapped_headers = {"Authorization": f"Bearer {user_c_token}"}
+
+        res_me_admin = await client.get("/user/me", headers=admin_headers)
+        assert res_me_admin.status_code == 200
+        assert res_me_admin.json()["has_dashboard_access"] is True
+
+        res_me_mapped = await client.get("/user/me", headers=mapped_headers)
+        assert res_me_mapped.status_code == 200
+        assert res_me_mapped.json()["has_dashboard_access"] is True
+
+        res_me_unmapped = await client.get(
+            "/user/me", headers=unmapped_headers
+        )
+        assert res_me_unmapped.status_code == 200
+        assert res_me_unmapped.json()["has_dashboard_access"] is False
+
+        res_isco = await client.get(
+            "/organisation/isco", headers=admin_headers
+        )
+        assert res_isco.status_code == 200
+        by_id = {o["id"]: o for o in res_isco.json()}
+        assert by_id[test_setup["org_a"].id]["has_peer_group"] is True
+        assert by_id[test_setup["org_b"].id]["has_peer_group"] is True
+        assert by_id[org_c_id]["has_peer_group"] is False
+
+        res_unmapped_plain = await client.get(
+            "/visualization/individual-dashboard",
+            headers=unmapped_headers,
+        )
+        assert res_unmapped_plain.status_code == 403
+
+        res_unmapped_bypass = await client.get(
+            "/visualization/individual-dashboard"
+            f"?peer_group_id={mapped_pg_id}",
+            headers=unmapped_headers,
+        )
+        assert res_unmapped_bypass.status_code == 403
+
+        res_admin_override = await client.get(
+            "/visualization/individual-dashboard"
+            f"?organisation_id={org_c_id}&peer_group_id={mapped_pg_id}",
+            headers=admin_headers,
+        )
+        assert res_admin_override.status_code == 200
+    finally:
+        session.delete(user_c)
+        session.commit()

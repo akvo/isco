@@ -25,6 +25,7 @@ describe("Header Navigation", () => {
         id: 1,
         name: "Test User",
         role: "member_user",
+        has_dashboard_access: true,
       };
       s.language = {
         active: "en",
@@ -55,5 +56,48 @@ describe("Header Navigation", () => {
       { text: "Dashboard", href: "/dashboard" },
     ]);
     expect(screen.getByText("Survey")).toBeInTheDocument();
+  });
+
+  test("hides Dashboard link when member has_dashboard_access is false", () => {
+    store.update((s) => {
+      s.user = {
+        id: 2,
+        name: "Unmapped Member",
+        role: "member_user",
+        has_dashboard_access: false,
+      };
+    });
+
+    render(
+      <CookiesProvider>
+        <MemoryRouter>
+          <Header />
+        </MemoryRouter>
+      </CookiesProvider>
+    );
+
+    expect(screen.getByText("Survey")).toBeInTheDocument();
+    expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
+  });
+
+  test("shows Dashboard link for secretariat_admin even when has_dashboard_access is false", () => {
+    store.update((s) => {
+      s.user = {
+        id: 3,
+        name: "Secretariat Admin",
+        role: "secretariat_admin",
+        has_dashboard_access: false,
+      };
+    });
+
+    render(
+      <CookiesProvider>
+        <MemoryRouter>
+          <Header />
+        </MemoryRouter>
+      </CookiesProvider>
+    );
+
+    expect(screen.getByText("Dashboard")).toBeInTheDocument();
   });
 });

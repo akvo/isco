@@ -132,6 +132,7 @@ describe("MemberDashboardPage Shell Component", () => {
         ...s.optionValues,
         organisation: mockOrganisations,
         organisationInSameIsco: mockSameIscoOrganisations,
+        organisationInSameIscoLoaded: false,
       };
     });
   });
@@ -582,5 +583,141 @@ describe("Spec 010: Collapsible challenges & Print button", () => {
     expect(printSpy).toHaveBeenCalledTimes(1);
     printSpy.mockRestore();
     jest.useRealTimers();
+  });
+
+  test("secretariat_admin dropdown excludes unmapped orgs (has_peer_group: false)", async () => {
+    store.update((s) => {
+      s.user = {
+        id: 99,
+        name: "Admin User",
+        role: "secretariat_admin",
+        organisation: { id: 45, name: "Chocolatier Example AG" },
+      };
+      s.optionValues = {
+        ...s.optionValues,
+        organisationInSameIsco: [
+          {
+            id: 45,
+            name: "Chocolatier Example AG",
+            active: true,
+            has_peer_group: true,
+          },
+          {
+            id: 46,
+            name: "Cocoa Trader GmbH",
+            active: true,
+            has_peer_group: true,
+          },
+          {
+            id: 99,
+            name: "Unmapped Partner Org",
+            active: true,
+            has_peer_group: false,
+          },
+        ],
+        organisationInSameIscoLoaded: true,
+      };
+    });
+
+    api.get.mockResolvedValueOnce({ data: mockDashboardData });
+    render(<MemberDashboardPage />);
+
+    const switcher = await screen.findByTestId("secretariat-org-switcher");
+    fireEvent.mouseDown(switcher.querySelector(".ant-select-selector"));
+    expect(await screen.findByText("Cocoa Trader GmbH")).toBeInTheDocument();
+    expect(screen.queryByText("Unmapped Partner Org")).not.toBeInTheDocument();
+  });
+
+  test("secretariat_admin with unmapped own org waits for list load and auto-selects first eligible org without 422", async () => {
+    store.update((s) => {
+      s.user = {
+        id: 99,
+        name: "Admin User",
+        role: "secretariat_admin",
+        organisation: { id: 99, name: "GISCO Secretariat" },
+      };
+      s.optionValues = {
+        ...s.optionValues,
+        organisationInSameIsco: [],
+        organisationInSameIscoLoaded: false,
+      };
+    });
+
+    api.get.mockResolvedValue({ data: mockDashboardData });
+    render(<MemberDashboardPage />);
+
+    // Must not call API before organisationInSameIsco loads
+    expect(api.get).not.toHaveBeenCalled();
+
+    // Simulate /organisation/isco resolving with own org unmapped + org 46 mapped
+    store.update((s) => {
+      s.optionValues = {
+        ...s.optionValues,
+        organisationInSameIsco: [
+          {
+            id: 99,
+            name: "GISCO Secretariat",
+            active: true,
+            has_peer_group: false,
+          },
+          {
+            id: 46,
+            name: "Cocoa Trader GmbH",
+            active: true,
+            has_peer_group: true,
+          },
+        ],
+        organisationInSameIscoLoaded: true,
+      };
+    });
+
+    await waitFor(() => {
+      expect(api.get).toHaveBeenCalledWith(
+        "/visualization/individual-dashboard",
+        expect.objectContaining({
+          params: { organisation_id: 46 },
+        })
+      );
+      expect(
+        screen.getByText(
+          /Individual Reporting Back Dashboard – Cocoa Trader GmbH/i
+        )
+      ).toBeInTheDocument();
+    });
+    expect(api.get).toHaveBeenCalledTimes(1);
+  });
+
+  test("secretariat_admin renders Empty when loaded with zero peer-group-mapped orgs", async () => {
+    store.update((s) => {
+      s.user = {
+        id: 99,
+        name: "Admin User",
+        role: "secretariat_admin",
+        organisation: { id: 99, name: "GISCO Secretariat" },
+      };
+      s.optionValues = {
+        ...s.optionValues,
+        organisationInSameIsco: [
+          {
+            id: 99,
+            name: "GISCO Secretariat",
+            active: true,
+            has_peer_group: false,
+          },
+        ],
+        organisationInSameIscoLoaded: true,
+      };
+    });
+
+    render(<MemberDashboardPage />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          /No reporting back performance data is available for this organization/i
+        )
+      ).toBeInTheDocument();
+    });
+    expect(api.get).not.toHaveBeenCalled();
   });
 });

@@ -113,7 +113,9 @@ const Header = ({ className = "header", ...props }) => {
                 <>
                   <Link to="/survey">{text.navSurvey}</Link>
                   <Link to="/download">{text.navDownload}</Link>
-                  <Link to="/dashboard">{text.navDashboard}</Link>
+                  {(isAdmin || user?.has_dashboard_access) && (
+                    <Link to="/dashboard">{text.navDashboard}</Link>
+                  )}
                 </>
               )}
               <Link to="/definition">{text.navDefinitions}</Link>

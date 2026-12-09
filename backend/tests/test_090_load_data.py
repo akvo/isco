@@ -108,7 +108,8 @@ class TestLoadData():
             'member_type': [1],
             'member': ['All'],
             'isco_type': [1],
-            'isco': ['All']
+            'isco': ['All'],
+            'has_peer_group': False,
         }, {
             'id': 2,
             'code': None,
@@ -117,7 +118,8 @@ class TestLoadData():
             'member_type': [1],
             'member': ['All'],
             'isco_type': [1],
-            'isco': ['All']
+            'isco': ['All'],
+            'has_peer_group': False,
         }]
 
     @pytest.mark.asyncio
