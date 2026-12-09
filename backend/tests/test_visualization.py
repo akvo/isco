@@ -1950,6 +1950,7 @@ def test_extract_member_comments_and_dashboard_series_aggregation(
     multi-question indicators & repeat rows, empty/whitespace filtering,
     and None when a year has no comments.
     """
+    from routes.visualization import IndividualDashboardResponse
     from services.visualization_service import VisualizationService
 
     service = VisualizationService()
@@ -2155,6 +2156,13 @@ def test_extract_member_comments_and_dashboard_series_aggregation(
     assert "<b>" not in res["question_metadata"][str(qid_840)]["name"]
     assert pt_2023["comments"] is None
 
+    validated = IndividualDashboardResponse(**res)
+    assert validated.question_metadata is not None
+    assert str(qid_840) in validated.question_metadata
+    assert (
+        validated.question_metadata[str(qid_840)].name == expected_840_name
+    )
+
 
 def test_individual_dashboard_year_index_remaps_comments():
     """
@@ -2243,3 +2251,40 @@ def test_individual_dashboard_year_index_remaps_comments():
         }
     }
     assert pt_2023["comments"] is None
+
+    # Newer submission without comments mapping to same target_year clears old
+    service.extract_member_answers = MagicMock(
+        return_value={
+            2022: {qid_950: 40.0, qid_845: 100.0, qid_1215: 2022.0},
+            2023: {qid_950: 55.0, qid_845: 100.0, qid_1215: 2022.0},
+        }
+    )
+    service.extract_member_comments = MagicMock(
+        return_value={
+            2022: {
+                qid_950: {
+                    "question_id": qid_950,
+                    "question_name": "Households with LI gap measured",
+                    "translations": None,
+                    "comments": ["Stale 2022 submission comment"],
+                }
+            },
+            2023: {},
+        }
+    )
+    res_cleared = service.get_individual_dashboard(
+        session=mock_session,
+        organisation_id=1,
+        years=[2022, 2023],
+    )
+    cleared_ind = next(
+        ind
+        for ch in res_cleared["challenges"]
+        for ind in ch["indicators"]
+        if ind["id"] == "li_benchmark_above_100"
+    )
+    cleared_pt_2022 = next(
+        s for s in cleared_ind["series"] if s["year"] == 2022
+    )
+    assert cleared_pt_2022["member"] == 0.55
+    assert cleared_pt_2022["comments"] is None

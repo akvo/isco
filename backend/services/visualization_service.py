@@ -158,17 +158,25 @@ class VisualizationService:
         session: Session,
         organisation_id: int,
         years: List[int],
+        submission_lookup: Optional[
+            Tuple[List[int], Dict[int, int]]
+        ] = None,
     ) -> Dict[int, Dict[int, Any]]:
         """
         Extracts submitted survey answers for organisation across target years.
         Selects the latest submission per (year, form).
         Returns a dictionary mapping: year -> question_id -> value/list.
         """
-        selected_data_ids, data_to_year = self._extract_latest_submission_ids(
-            session=session,
-            organisation_id=organisation_id,
-            years=years,
-        )
+        if submission_lookup is not None:
+            selected_data_ids, data_to_year = submission_lookup
+        else:
+            selected_data_ids, data_to_year = (
+                self._extract_latest_submission_ids(
+                    session=session,
+                    organisation_id=organisation_id,
+                    years=years,
+                )
+            )
         year_answers: Dict[int, Dict[int, Any]] = {y: {} for y in years}
 
         if not selected_data_ids:
@@ -232,17 +240,25 @@ class VisualizationService:
         session: Session,
         organisation_id: int,
         years: List[int],
+        submission_lookup: Optional[
+            Tuple[List[int], Dict[int, int]]
+        ] = None,
     ) -> Dict[int, Dict[int, Dict[str, Any]]]:
         """
         Extracts non-empty survey question comments for organisation across
         target years, grouped per (year, question_id) with question metadata
         and deduplicated comments in display order.
         """
-        selected_data_ids, data_to_year = self._extract_latest_submission_ids(
-            session=session,
-            organisation_id=organisation_id,
-            years=years,
-        )
+        if submission_lookup is not None:
+            selected_data_ids, data_to_year = submission_lookup
+        else:
+            selected_data_ids, data_to_year = (
+                self._extract_latest_submission_ids(
+                    session=session,
+                    organisation_id=organisation_id,
+                    years=years,
+                )
+            )
         year_comments: Dict[int, Dict[int, Dict[str, Any]]] = {
             y: {} for y in years
         }
@@ -417,16 +433,23 @@ class VisualizationService:
 
         resolved_years = self.benchmark_service.resolve_years(years)
 
-        # 1. Extract member survey submissions and question comments
+        # 1. Extract member survey submissions and question comments once
+        submission_lookup = self._extract_latest_submission_ids(
+            session=session,
+            organisation_id=organisation_id,
+            years=resolved_years,
+        )
         year_answers = self.extract_member_answers(
             session=session,
             organisation_id=organisation_id,
             years=resolved_years,
+            submission_lookup=submission_lookup,
         )
         year_comments = self.extract_member_comments(
             session=session,
             organisation_id=organisation_id,
             years=resolved_years,
+            submission_lookup=submission_lookup,
         )
 
         # 2. Retrieve peer group benchmarks from BenchmarkService
@@ -494,10 +517,7 @@ class VisualizationService:
                                 year_comments.get(sub_y, {}),
                                 question_metadata,
                             )
-                            if ind_comments:
-                                member_comments_by_year[target_year] = (
-                                    ind_comments
-                                )
+                            member_comments_by_year[target_year] = ind_comments
 
                     for y in resolved_years:
                         calc_val = member_values_by_year.get(y)
