@@ -51,6 +51,9 @@ const Secure = ({
   if (isNotApproved) {
     return <ErrorPage status="not-approved" />;
   }
+  if (isAuth && dashboardPage && !user?.id) {
+    return null;
+  }
   if (
     isAuth &&
     dashboardPage &&

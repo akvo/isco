@@ -31,6 +31,11 @@ const Header = ({ className = "header", ...props }) => {
       store.update((s) => {
         s.isLoggedIn = false;
         s.user = null;
+        s.optionValues = {
+          ...s.optionValues,
+          organisationInSameIsco: [],
+          organisationInSameIscoLoaded: false,
+        };
       });
       navigate("/login");
     }
