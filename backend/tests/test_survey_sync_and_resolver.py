@@ -573,6 +573,17 @@ def test_seed_mock_visualization_data(session):
     assert len(result["submissions"]) == 3
     assert result["answers_seeded"] > 0
 
+    data_ids = [s["data_id"] for s in result["submissions"]]
+    seeded_comments = (
+        session.query(models.answer.Answer)
+        .filter(
+            models.answer.Answer.data.in_(data_ids),
+            models.answer.Answer.comment.isnot(None),
+        )
+        .all()
+    )
+    assert len(seeded_comments) >= 1
+
     # Test Idempotency: re-running updates instead of duplicating
     result2 = seed_mock_visualization_data(
         session=session,
@@ -583,6 +594,16 @@ def test_seed_mock_visualization_data(session):
         num_orgs=1,
     )
     assert len(result2["submissions"]) == 3
+
+    reseeded_comments = (
+        session.query(models.answer.Answer)
+        .filter(
+            models.answer.Answer.data.in_(data_ids),
+            models.answer.Answer.comment.isnot(None),
+        )
+        .all()
+    )
+    assert len(reseeded_comments) == len(seeded_comments)
 
     # Test Multi-Org & Skip-Logic Aware Seeding
     result_multi = seed_mock_visualization_data(

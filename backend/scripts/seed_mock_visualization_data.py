@@ -141,6 +141,116 @@ BENCHMARK_VALUES: Dict[int, Dict[int, Any]] = {
     },
 }
 
+BENCHMARK_COMMENTS: Dict[int, Dict[int, str]] = {
+    # 86: Share sourced directly
+    86: {
+        2022: (
+            "Direct sourcing baseline established with "
+            "primary cooperatives."
+        ),
+        2024: (
+            "Expanded direct cooperative contracts in "
+            "West Africa."
+        ),
+        2026: (
+            "75% direct sourcing milestone verified via "
+            "procurement logs."
+        ),
+    },
+    # 840: Share sourced directly with coordinates
+    840: {
+        2023: "GPS point coordinates collected at buying stations.",
+        2024: (
+            "GPS point mapping completed for newly onboarded "
+            "farmer groups."
+        ),
+        2026: (
+            "All active direct-supply plots geo-referenced "
+            "with GPS points."
+        ),
+    },
+    # 841: Share sourced with polygons
+    841: {
+        2022: "Initial polygon boundary pilot in high-risk districts.",
+        2024: (
+            "Polygon mapping audited against EUDR geolocation "
+            "requirements."
+        ),
+        2025: "Expanded farm polygon coverage to Tier-1 suppliers.",
+        2026: (
+            "Full EUDR-compliant farm polygons verified by "
+            "third-party audit."
+        ),
+    },
+    # 851: Farm-level polygon deforestation-free
+    851: {
+        2023: (
+            "Satellite deforestation screening integrated for "
+            "mapped polygons."
+        ),
+        2025: (
+            "Quarterly forest-cover monitoring active across "
+            "all polygons."
+        ),
+    },
+    # 842: Direct supply chain households
+    842: {
+        2022: "Baseline household census completed across direct co-ops.",
+        2024: "Annual household registry updated with new farmer intakes.",
+    },
+    # 1216: Households with LI gap measured
+    1216: {
+        2022: "Pilot living income survey conducted with 46k households.",
+        2024: "Updated living income gap benchmark using regional costs.",
+        2026: "Annual LI gap assessment scaled to majority of co-ops.",
+    },
+    # 847: Households with LI strategy
+    847: {
+        2023: (
+            "Focused on productivity training and income "
+            "diversification."
+        ),
+        2024: (
+            "Added farm-gate price premiums and pruning "
+            "support packages."
+        ),
+        2026: "Targeted cash-transfer and VSLA support rolled out.",
+    },
+    # 575: Households covered by CLMRS
+    575: {
+        2022: "Community child labour facilitators trained in 4 regions.",
+        2024: "CLMRS household coverage expanded to additional co-ops.",
+        2026: "Digital CLMRS case-tracking deployed across communities.",
+    },
+    # 873: Children covered by CLMRS
+    873: {
+        2023: "Registered all school-age children in covered households.",
+        2025: "Annual child registry verification completed.",
+    },
+    # 577: Children in child labour
+    577: {
+        2022: "Initial baseline screening identified hazardous-task cases.",
+        2023: "Expanded remediation intake across partner cooperatives.",
+        2024: (
+            "Broader unannounced household visits improved "
+            "case detection."
+        ),
+        2025: "Continued quarterly CLMRS screening in high-risk zones.",
+        2026: "Reduced incidence following remediation and school kits.",
+    },
+    # 579: Children receiving support
+    579: {
+        2022: "Birth certificates and school supplies issued first.",
+        2024: "100% of identified cases enrolled in support plans.",
+    },
+    # 874: Children with 2+ follow-ups
+    874: {
+        2023: "Semi-annual home visits recorded for active cases.",
+        2025: "Follow-up cadence strengthened via mobile reporting.",
+        2026: "Two+ follow-up checks verified across remediation cohort.",
+    },
+}
+
 
 def evaluate_skip_logic_condition(
     operator: Any,
@@ -436,6 +546,9 @@ def seed_mock_visualization_data(
                     continue
 
                 val = _apply_jitter(val, jitter)
+                comment_val = BENCHMARK_COMMENTS.get(
+                    canonical_qid, {}
+                ).get(yr)
 
                 ans_rec = (
                     session.query(Answer)
@@ -462,6 +575,7 @@ def seed_mock_visualization_data(
                         text=text_val,
                         value=numeric_val,
                         options=options_val,
+                        comment=comment_val,
                         updated=datetime.utcnow(),
                     )
                     session.add(ans_rec)
@@ -469,6 +583,7 @@ def seed_mock_visualization_data(
                     ans_rec.value = numeric_val
                     ans_rec.text = text_val
                     ans_rec.options = options_val
+                    ans_rec.comment = comment_val
                     ans_rec.updated = datetime.utcnow()
 
                 submission_answers[local_qid] = {
